@@ -434,7 +434,7 @@
     // Keep open session cards and the scroll position across re-renders (feedback edits).
     var open = $all('#result details[open]').map(function (d) { return d.getAttribute('data-sid'); });
     var scroll = el.scrollTop;
-    var tabs = [['plan', 'tabPlan'], ['cal', 'tabCal'], ['track', 'tabTrack'], ['paces', 'tabPaces']];
+    var tabs = [['plan', 'tabPlan'], ['cal', 'tabCal'], ['paces', 'tabPaces'], ['track', 'tabTrack']];
     if (!tabs.some(function (x) { return x[0] === state.tab; })) state.tab = 'plan';
     var html = '<div class="tabs">' + tabs.map(function (x) {
       return '<button type="button" data-tab="' + x[0] + '" class="' + (state.tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + '</button>';
