@@ -9,7 +9,7 @@
     profile: { height: '', weight: '', age: '', vo2: '', t5k: '', t10k: '', thalf: '', tmarathon: '',
       d5k: '', d10k: '', dhalf: '', dmarathon: '',
       halfCooper: '', cooper: '', hrMax: '', hrLT1: '', hrLT2: '', level: 'intermediate' },
-    prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [true, true, true, true, true, true, true], ppgMode: '', doubles: 0 },
+    prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [false, false, false, false, false, false, false], ppgMode: '', doubles: 0, rotation: 0 },
     plan: null, planKey: null, tab: 'plan', errors: [],
     feedback: {},      // F13: RPE feedback of the current plan, by Track.sid
     saved: [],         // F17: saved plans
@@ -50,7 +50,29 @@
       var raw = localStorage.getItem(KEY);
       if (raw) merge(s, JSON.parse(raw));
     } catch (e) { /* storage unavailable: start fresh */ }
+    upgrade(s);
     return s;
+  }
+  /** Settings added in a later version get their default value in old saves too,
+   *  so an old plan is not reported as "inputs changed" when nothing changed. */
+  function withDefaults(r, p, f) {
+    return { r: merge(clone(DEFAULT.race), r || {}), p: merge(clone(DEFAULT.profile), p || {}), f: merge(clone(DEFAULT.prefs), f || {}) };
+  }
+  function normKey(key) {
+    try {
+      var k = JSON.parse(key), d = withDefaults(k.r, k.p, k.f);
+      delete d.r.name;
+      return JSON.stringify(d);
+    } catch (e) { return key; }
+  }
+  function upgrade(s) {
+    if (s.planKey) s.planKey = normKey(s.planKey);
+    (s.saved || []).forEach(function (e) {
+      var d = withDefaults(e.race, e.profile, e.prefs);
+      e.race = d.r; e.profile = d.p; e.prefs = d.f;
+      if (e.planKey) e.planKey = normKey(e.planKey);
+      e.key = JSON.stringify({ r: e.race, p: e.profile, f: e.prefs, b: e.plan ? e.plan.builtAt || 0 : 0 });
+    });
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
   var state = load();
@@ -270,7 +292,8 @@
       raceDate: state.race.date, startDate: info.startDate, raceKey: state.race.distance, targetSec: targetSec(),
       runs: state.prefs.runs, option: state.prefs.option, ppg: state.prefs.ppg, maxWeekly: maxWeekly(),
       avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double',
-      doubles: state.profile.level === 'advanced' ? +state.prefs.doubles || 0 : 0
+      doubles: state.profile.level === 'advanced' ? +state.prefs.doubles || 0 : 0,
+      rotation: +state.prefs.rotation || 0
     });
     if (!plan.error) {
       plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
@@ -676,8 +699,9 @@
       esc(t('planSummary', { weeks: plan.weeks.length, start: fmtDate(plan.startDate), race: fmtDate(plan.raceDate) })) +
       '</span><span class="muted">' + esc(t('totalTime', { t: Calc.fmtMinutes(total) })) + '</span></div>';
 
+    h += rotationHtml(plan);
     var warns = [];
-    if (plan.moved) warns.push(t('w_moved'));
+    if (plan.moved && !(plan.rotation && plan.rotation.index)) warns.push(t('w_moved'));
     plan.warnings.forEach(function (w) {
       if (w.code === 'daysRules') warns.push(t('w_daysRules', { rules: w.rules.map(function (r) { return t('rule_' + r); }).join(', ') }));
       else if (w.code === 'maxBelowTemplate') warns.push(t('w_maxBelowTemplate', { min: Calc.fmtMinutes(w.min) }));
@@ -691,6 +715,25 @@
 
     plan.weeks.forEach(function (w) { h += weekHtml(w); });
     return h;
+  }
+
+  /** Week pattern of the general phase + "Another rotation" (all offered weeks respect the method's spacing rules). */
+  function rotationHtml(plan) {
+    if (!plan.map || !plan.rotation) return '';
+    var r = plan.rotation, cells = '';
+    for (var d = 0; d < 7; d++) {
+      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[x[1]] : null;
+      cells += '<div class="wk-d"><span class="wk-n">' + esc(t('wd' + d)) + '</span><span class="tag tag-' + (x ? x[0] : 'rest') + '">' +
+        esc(t(x ? 'n_' + x[0] : 'n_rest')) + '</span>' + (f ? '<small>' + esc(f.reps + ' × ' + fmtLen(f.dur)) + '</small>' : '') + '</div>';
+    }
+    var nav = r.count > 1
+      ? '<div class="rot-nav"><button type="button" class="btn-outline small" data-rotate="prev" aria-label="' + esc(t('rotPrev')) + '">‹</button>' +
+        '<button type="button" class="btn-primary small" data-rotate="next">' + esc(t('rotNext')) + ' ›</button>' +
+        '<span class="muted small">' + esc(t(r.index ? 'rotCount' : 'rotAdvised', { i: r.index + 1, n: r.count })) + '</span>' +
+        (r.index ? '<button type="button" class="link small" data-rotate="first">' + esc(t('rotBack')) + '</button>' : '') + '</div>'
+      : '<p class="muted small">' + esc(t('rotNone')) + '</p>';
+    return '<div class="rot"><div class="rot-head"><strong>' + esc(t('rotTitle')) + '</strong></div><div class="wk">' + cells + '</div>' + nav +
+      '<p class="muted small rot-hint">' + esc(t('rotHint')) + '</p></div>';
   }
 
   function dec(s) { return LANG === 'fr' ? s.replace('.', ',') : s; }
@@ -885,8 +928,9 @@
       seg.addEventListener('click', function (e) {
         var b = e.target.closest('button[data-value]');
         if (!b) return;
-        var v = b.getAttribute('data-value');
-        set(seg.getAttribute('data-bind'), seg.hasAttribute('data-num') ? +v : v);
+        var v = b.getAttribute('data-value'), path = seg.getAttribute('data-bind');
+        if ((path === 'prefs.runs' || path === 'prefs.option') && String(get(path)) !== v) state.prefs.rotation = 0; // new week template: advised rotation
+        set(path, seg.hasAttribute('data-num') ? +v : v);
         changed();
       });
     });
@@ -895,6 +939,7 @@
       if (!b) return;
       var i = +b.getAttribute('data-day');
       state.prefs.days[i] = !state.prefs.days[i];
+      state.prefs.rotation = 0; // other days: back to the advised rotation
       changed();
     });
     $('#startDate').addEventListener('input', function () {
@@ -930,6 +975,15 @@
       if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); return; }
       if (e.target.closest('[data-action="build"]')) { build(); return; }
       if (e.target.closest('[data-action="save"]')) { savePlan(); return; }
+      var rot = e.target.closest('[data-rotate]');
+      if (rot && state.plan && state.plan.rotation) {
+        var r = state.plan.rotation, to = rot.getAttribute('data-rotate');
+        state.prefs.rotation = to === 'next' ? (r.index + 1) % r.count : to === 'prev' ? (r.index - 1 + r.count) % r.count : 0;
+        var keepTab = state.tab;
+        build();
+        if (state.tab !== keepTab) { state.tab = keepTab; save(); renderResult(); }
+        return;
+      }
       if (e.target.closest('[data-action="ics"]')) { exportIcs(); return; }
       var cal = e.target.closest('[data-cal]');
       if (cal) {

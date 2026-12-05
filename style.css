@@ -190,6 +190,22 @@ button:disabled { opacity: 0.4; cursor: default; }
 .link.danger { color: var(--red-ink); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -4px 0 10px; }
 
+/* Week rotation */
+.rot { border: 1px solid var(--green-line); background: var(--green-soft); border-radius: var(--radius); padding: 10px 12px; margin: 10px 0; }
+.rot-head { margin-bottom: 8px; color: var(--green-dark); }
+.wk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.wk-d { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-small); padding: 5px 4px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.wk-n { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; color: var(--muted); }
+.wk-d .tag { font-size: 0.68rem; padding: 2px 4px; white-space: normal; overflow-wrap: break-word; border-left-width: 3px; }
+.wk-d small { font-size: 0.68rem; color: var(--muted); }
+.rot-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.rot-hint { margin: 8px 0 0; }
+@container (max-width: 480px) {
+  .wk { gap: 2px; }
+  .wk-d { padding: 3px 2px; }
+  .wk-d .tag, .wk-d small { font-size: 0.56rem; letter-spacing: -0.2px; }
+}
+
 /* Saved plans */
 .card.saved { margin-top: 12px; }
 .card.saved h3 { margin: 0 0 6px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); }

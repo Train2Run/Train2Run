@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-tempo-curve-hill-k2';
+  var MODEL = '2026-12-rotations';
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -127,6 +127,63 @@ var Plan = (function () {
     return { map: best.map, moved: true, issues: patternIssues(best.map, runs) };
   }
 
+  /* ---------- Other week rotations (user's "Another rotation" button) ---------- */
+  /** Preference score of a week (lower is better): long run at the weekend, T the day before L at 5 runs,
+   *  spacing at 2 runs, close to the reference days. Same scoring as arrange(). */
+  function softScore(map, seq, runs) {
+    var soft = 0;
+    for (var d = 0; d < 7; d++) {
+      var s = map[d];
+      if (!s) continue;
+      if (s[0] === 'L' && d < 5) soft += 3;
+      if (runs === 5 && s[0] === 'L' && !(map[(d + 6) % 7] && map[(d + 6) % 7][0] === 'T')) soft += 2;
+      if (runs === 2 && map[(d + 1) % 7]) soft += 2;
+      if (!seq[d] || seq[d][0] !== s[0]) soft += 1;
+    }
+    return soft;
+  }
+  function typeKey(map) { return map.map(function (x) { return x ? x[0] : '-'; }).join('.'); }
+  /** Distinct orders of a multiset of session types (e.g. T, E, T, L → 12 orders). */
+  function uniquePerms(types) {
+    var count = {}, keys = [], out = [];
+    types.forEach(function (t) { if (!count[t]) { count[t] = 0; keys.push(t); } count[t]++; });
+    (function rec(acc) {
+      if (acc.length === types.length) { out.push(acc.slice()); return; }
+      keys.forEach(function (k) { if (count[k]) { count[k]--; acc.push(k); rec(acc); acc.pop(); count[k]++; } });
+    })([]);
+    return out;
+  }
+  /** All weeks that respect the Norwegian-method spacing rules on the user's days.
+   *  list[0] is always the advised week (arrange()); the others follow, best score first.
+   *  Same sessions as the template; formats keep the template order through the week.
+   *  If no week respects the rules, only the advised one (with its warnings) is offered. */
+  function rotations(seq, avail, runs) {
+    var base = arrange(seq, avail, runs);
+    if (!base.map) return { list: [], need: base.need };
+    var list = [base];
+    if (base.issues.length) return { list: list };
+    var items = seq.filter(Boolean), types = items.map(function (x) { return x[0]; });
+    var fmts = {};
+    items.forEach(function (x) { (fmts[x[0]] = fmts[x[0]] || []).push(x); });
+    var days = [];
+    for (var i = 0; i < 7; i++) if (avail[i]) days.push(i);
+    var seen = {}, alts = [];
+    seen[typeKey(base.map)] = true;
+    var perms = uniquePerms(types);
+    combos(days, items.length).forEach(function (c) {
+      perms.forEach(function (p) {
+        var map = [null, null, null, null, null, null, null], used = {};
+        c.forEach(function (d, j) { var t = p[j]; used[t] = used[t] || 0; map[d] = fmts[t][used[t]++]; });
+        var k = typeKey(map);
+        if (seen[k] || patternIssues(map, runs).length) return;
+        seen[k] = true;
+        alts.push({ map: map, moved: true, issues: [], score: softScore(map, seq, runs), order: alts.length });
+      });
+    });
+    alts.sort(function (a, b) { return a.score - b.score || a.order - b.order; });
+    return { list: list.concat(alts) };
+  }
+
   /* ---------- Sessions ---------- */
   function qualityMinutes(f, repSec) {
     var dur = repSec || f.dur;
@@ -171,8 +228,10 @@ var Plan = (function () {
     if (totalDays < 1) return { error: 'startAfterRace' };
     var nBlocks = Math.ceil(totalDays / 7);
     var key = templateKey(inp.runs, inp.option), tpl = TEMPLATES[key];
-    var arr = arrange(tpl.seq, inp.avail, inp.runs);
-    if (!arr.map) return { error: 'notEnoughDays', need: arr.need };
+    var rot = rotations(tpl.seq, inp.avail, inp.runs);
+    if (!rot.list.length) return { error: 'notEnoughDays', need: rot.need };
+    var rotIndex = (Math.max(0, parseInt(inp.rotation, 10) || 0)) % rot.list.length;
+    var arr = rot.list[rotIndex];
 
     var pc = Calc.paces(inp.vdot);
     var racePace = inp.targetSec / (Calc.DIST[inp.raceKey] / 1000);
@@ -243,6 +302,7 @@ var Plan = (function () {
       model: MODEL,
       raceDate: inp.raceDate, startDate: inp.startDate, raceKey: inp.raceKey, targetSec: inp.targetSec,
       runs: inp.runs, templateKey: key, moved: arr.moved, map: arr.map, paces: pc, racePace: racePace,
+      rotation: { index: rotIndex, count: rot.list.length },
       weeks: weeks, warnings: warnings
     };
     plan.loadStats = loadStats(plan);
@@ -547,7 +607,7 @@ var Plan = (function () {
   return {
     MODEL: MODEL,
     FORMATS: FORMATS, TEMPLATES: TEMPLATES, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
-    templateKey: templateKey, prep: prep, arrange: arrange, patternIssues: patternIssues,
+    templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues,
     build: build, check: check, isQ: isQ, isRun: isRun,
     toDate: toDate, iso: iso, addDays: addDays, weekday: weekday, daysBetween: daysBetween
   };
