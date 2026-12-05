@@ -1,4 +1,4 @@
-﻿/* Train2Run — user interface, state and saving. */
+/* Train2Run — user interface, state and saving. */
 (function () {
   'use strict';
 
@@ -460,12 +460,14 @@
       case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′';
       case 'T': return n + half + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
       case 'X': return n + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
-      case 'RP': return n + ' ' + s.reps + ' × ' + fmtDist(s.repDist);
+      case 'RP': return t('n_X') + ' ' + s.reps + ' × ' + fmtDist(s.repDist); // race pace = the X-session close to the race
       case 'SPR': return n + ' 6 × 15″';
       case 'RACE': return n + ' ' + t('d' + state.plan.raceKey);
     }
     return n;
   }
+  /** Calendar colour: race-pace work is shown as the X-session it replaces. */
+  function calType(s) { return s.type === 'RP' ? 'X' : s.type; }
   /** Compact label for narrow calendars (phones): "Tempo ☀ 3×10′", "Sess. X 12×1′", "SL 80′". */
   function sessShort(s) {
     var n = t('s_' + s.type), x = function (a, b) { return a + '×' + b; };
@@ -473,7 +475,7 @@
       case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′';
       case 'T': return n + (s.pm ? ' ☾' : s.am ? ' ☀' : '') + ' ' + x(s.reps, fmtLen(s.repSec));
       case 'X': return n + ' ' + x(s.reps, fmtLen(s.repSec));
-      case 'RP': return n + ' ' + x(s.reps, fmtDist(s.repDist).replace(' ', ''));
+      case 'RP': return t('s_X') + ' ' + x(s.reps, fmtDist(s.repDist).replace(' ', ''));
     }
     return n;
   }
@@ -524,7 +526,7 @@
   function openSession(id) {
     var s = Track.find(state.plan, id);
     if (!s) return;
-    var m = showModal('<div class="modal-head"><h3 id="modalTitle"><span class="tag tag-' + s.type + '">' + esc(sessName(s)) + '</span></h3>' +
+    var m = showModal('<div class="modal-head"><h3 id="modalTitle"><span class="tag tag-' + calType(s) + '">' + esc(sessName(s)) + '</span></h3>' +
       '<button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>' +
       '<p class="muted">' + esc(longDay(s.date)) + ' · ' + esc(Calc.fmtMinutes(s.dur)) + '</p>' +
       '<div class="detail in-modal">' + detailHtml(s) + '</div>');
@@ -560,7 +562,7 @@
       h += '<div class="' + cls + '"><span class="cal-n">' + d.getDate() + '</span>';
       (byDate[ds] || []).forEach(function (s) {
         var done = Track.isDone(state.feedback, s);
-        h += '<button type="button" class="chip tag-' + s.type + (done ? ' done' : '') + '" data-open="' + esc(Track.sid(s)) + '" title="' + esc(sessName(s) + ' · ' + Calc.fmtMinutes(s.dur)) + '">' +
+        h += '<button type="button" class="chip tag-' + calType(s) + (done ? ' done' : '') + '" data-open="' + esc(Track.sid(s)) + '" title="' + esc(sessName(s) + ' · ' + Calc.fmtMinutes(s.dur)) + '">' +
           (done ? '✓ ' : '') + '<span class="full">' + esc(sessName(s)) + '</span><span class="short">' + esc(sessShort(s)) + '</span></button>';
       });
       h += '</div>';
@@ -721,10 +723,16 @@
   function rotationHtml(plan) {
     if (!plan.map || !plan.rotation) return '';
     var r = plan.rotation, cells = '';
+    // PPG as placed in a full week of the general phase (it moves with the rotation: free days first, away from hard days).
+    var full = plan.weeks.filter(function (w) { return w.phase !== 'race' && w.firstDay === w.start; });
+    var ref = full.filter(function (w) { return w.phase === 'general'; })[0] || full[0], ppg = {};
+    if (ref) ref.sessions.forEach(function (s) { if (s.type === 'PPG') ppg[s.wd] = s; });
     for (var d = 0; d < 7; d++) {
-      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[x[1]] : null;
-      cells += '<div class="wk-d"><span class="wk-n">' + esc(t('wd' + d)) + '</span><span class="tag tag-' + (x ? x[0] : 'rest') + '">' +
-        esc(t(x ? 'n_' + x[0] : 'n_rest')) + '</span>' + (f ? '<small>' + esc(f.reps + ' × ' + fmtLen(f.dur)) + '</small>' : '') + '</div>';
+      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[x[1]] : null, p = ppg[d];
+      var main = x || p ? (x ? x[0] : 'PPG') : 'rest';
+      cells += '<div class="wk-d"><span class="wk-n">' + esc(t('wd' + d)) + '</span><span class="tag tag-' + main + '">' +
+        esc(t(main === 'rest' ? 'n_rest' : 'n_' + main)) + '</span>' + (f ? '<small>' + esc(f.reps + ' × ' + fmtLen(f.dur)) + '</small>' : '') +
+        (x && p ? '<span class="tag tag-PPG" title="' + esc(t('afterRun')) + '">+ ' + esc(t('n_PPG')) + '</span>' : '') + '</div>';
     }
     var nav = r.count > 1
       ? '<div class="rot-nav"><button type="button" class="btn-outline small" data-rotate="prev" aria-label="' + esc(t('rotPrev')) + '">‹</button>' +
@@ -733,7 +741,7 @@
         (r.index ? '<button type="button" class="link small" data-rotate="first">' + esc(t('rotBack')) + '</button>' : '') + '</div>'
       : '<p class="muted small">' + esc(t('rotNone')) + '</p>';
     return '<div class="rot"><div class="rot-head"><strong>' + esc(t('rotTitle')) + '</strong></div><div class="wk">' + cells + '</div>' + nav +
-      '<p class="muted small rot-hint">' + esc(t('rotHint')) + '</p></div>';
+      '<p class="muted small rot-hint">' + esc(t('rotHint')) + (Object.keys(ppg).length ? ' ' + esc(t('rotPpg')) : '') + '</p></div>';
   }
 
   function dec(s) { return LANG === 'fr' ? s.replace('.', ',') : s; }
@@ -775,7 +783,7 @@
       }
       list.forEach(function (s) {
         var done = Track.isDone(state.feedback, s);
-        h += '<details class="sess' + (done ? ' is-done' : '') + '" data-sid="' + esc(Track.sid(s)) + '"><summary><span class="day">' + day + '</span><span><span class="tag tag-' + s.type + '">' +
+        h += '<details class="sess' + (done ? ' is-done' : '') + '" data-sid="' + esc(Track.sid(s)) + '"><summary><span class="day">' + day + '</span><span><span class="tag tag-' + calType(s) + '">' +
           (done ? '✓ ' : '') + esc(t('n_' + s.type)) + '</span></span><span class="what">' + esc(shortText(s)) +
           (s.adapted ? ' <span class="adapted" title="' + esc(t('adaptedNote')) + '">↓ ' + esc(t('adaptedShort')) + '</span>' : '') +
           '</span><span class="dur">' +
@@ -790,7 +798,7 @@
       case 'E': case 'L': return P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
       case 'T': return (s.pm ? t('pm') + ' · ' : s.am ? t('am') + ' · ' : '') + s.reps + ' × ' + fmtLen(s.repSec) + ' · ' + P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
       case 'X': return t('mainX', { reps: s.reps, len: fmtLen(s.repSec) });
-      case 'RP': return s.reps + ' × ' + fmtDist(s.repDist) + ' · ' + P(s.pace.mid) + ' /km';
+      case 'RP': return s.reps + ' × ' + fmtDist(s.repDist) + ' · ' + t('rpPace', { p: P(s.pace.mid) });
       case 'SPR': return '6 × 15″';
       case 'RACE': return t('d' + state.plan.raceKey) + ' · ' + Calc.fmtTime(state.plan.targetSec);
       case 'PPG': return t('mainPPG').split(':')[0] + (s.afterRun ? ' · ' + t('afterRunShort') : '');
