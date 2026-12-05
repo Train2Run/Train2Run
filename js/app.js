@@ -72,8 +72,8 @@
   function unrealistic() {
     var ts = targetSec(), b = best();
     if (!ts || !b) return null;
-    var effortDist = Calc.DIST[state.race.distance] + (parseFloat(state.race.dplus) || 0) * 10;
-    var today = Calc.predictSec(effortDist, b.used.vdot);
+    var dist = Calc.DIST[state.race.distance];
+    var today = Calc.predictSec(dist, b.used.vdot) * Calc.hillFactor(state.race.dplus, dist);
     var ratio = ts / today;
     return ratio > 2 || ratio < 0.5 ? today : null;
   }
@@ -447,7 +447,8 @@
       stat(t('lt2'), P(pc.lt2), t('lt2Sub'), hr && hr.lt2, hr && hr.lt2Est, false) +
       stat(t('easyPace'), P(pc.easyFast) + '–' + P(pc.easySlow), t('z_easy') + (hr ? ' · ' + hr.zones.easy[0] + '–' + hr.zones.easy[1] + ' bpm' : '')) +
       '</div>';
-    var usedTxt = used.key.indexOf('ooper') > 0 ? used.dist + ' m' : Calc.fmtTime(used.sec) + (used.dplus ? ', D+ ' + num(used.dplus) + ' m' : '');
+    var usedTxt = used.key.indexOf('ooper') > 0 ? used.dist + ' m' : Calc.fmtTime(used.sec) + (used.dplus ? ', D+ ' + num(used.dplus) + ' m' +
+      (Math.round(used.flatSec) !== Math.round(used.sec) ? ' ≈ ' + Calc.fmtTime(used.flatSec) + ' ' + t('flatEq') : '') : '');
     h += '<p class="muted">' + esc(t('basedOn', { r: t('r' + used.key), t: usedTxt, v: num(used.vdot, 1) }));
     var others = b.all.filter(function (x) { return x !== used; });
     if (others.length) h += ' · ' + esc(t('otherResults')) + ': ' + others.map(function (x) { return esc(t('r' + x.key)) + ' → ' + num(x.vdot, 1); }).join(', ');

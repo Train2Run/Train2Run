@@ -107,14 +107,28 @@ var Calc = (function () {
   }
 
   /* ---------- Which result to use ---------- */
+  /* D+ on a road course that comes back to its start altitude (loop or out-and-back):
+     time on the hilly course = flat time × (1 + HILL_K × D+ ÷ distance), i.e. 1 m of D+ ≈ 2 m of flat,
+     ≈ +0.2 % of time per metre of D+ per km (range k = 1–3.5). Below 2 m/km the D+ is treated as GPS noise.
+     Source: reports/Impact du dénivelé sur route.md (Minetti 2002, Townshend 2010, Strava GAP, Racecast). */
+  var HILL_K = 2, HILL_MIN_PER_KM = 2;
+  function hillFactor(dplus, distM) {
+    var d = Math.max(0, parseFloat(dplus) || 0);
+    if (!distM || d / (distM / 1000) < HILL_MIN_PER_KM) return 1;
+    return 1 + HILL_K * d / distM;
+  }
+
   /** profile: { t5k, t10k, thalf, tmarathon, d5k…dmarathon (D+ in m), halfCooper (m), cooper (m) }
-   *  A hilly race counts as a longer flat race: 100 m D+ = +1 km of effort. */
+   *  A hilly race is converted to its flat-equivalent time before computing the VDOT. */
   function results(profile) {
     var out = [];
     RESULT_KEYS.forEach(function (k) {
       var s = parseTime(profile['t' + k], k);
       var dplus = Math.max(0, parseFloat(profile['d' + k]) || 0);
-      if (s) out.push({ key: k, dist: DIST[k], dplus: dplus, sec: s, vdot: vdot(DIST[k] + dplus * 10, s / 60) });
+      if (s) {
+        var flat = s / hillFactor(dplus, DIST[k]);
+        out.push({ key: k, dist: DIST[k], dplus: dplus, sec: s, flatSec: flat, vdot: vdot(DIST[k], flat / 60) });
+      }
     });
     var hc = parseFloat(profile.halfCooper), c = parseFloat(profile.cooper);
     if (hc > 0) out.push({ key: 'halfCooper', dist: hc, sec: 360, vdot: vdot(hc, 6) });
@@ -228,11 +242,11 @@ var Calc = (function () {
   }
   /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, level, refKey (result used for the VDOT) } */
   function success(inp) {
-    var effortDist = DIST[inp.raceKey] + (parseFloat(inp.dplus) || 0) * 10; // 100 m D+ = +1 km
+    var dist = DIST[inp.raceKey], hill = hillFactor(inp.dplus, dist);
     var bias = inp.raceKey === 'marathon' && SHORT_REF[inp.refKey] ? MARATHON_BIAS : 0;
-    var today = predictSec(effortDist, inp.vdot) * (1 + bias);
+    var today = predictSec(dist, inp.vdot) * hill * (1 + bias);
     var gain = gainPct(inp.level, inp.weeks, inp.runs);
-    var projected = predictSec(effortDist, inp.vdot * (1 + gain / 100)) * (1 + bias);
+    var projected = predictSec(dist, inp.vdot * (1 + gain / 100)) * hill * (1 + bias);
     var sd = spreadFor(inp.raceKey, inp.level);
     var gap = (inp.targetSec - projected) / projected;
     var p = phi(gap / sd);
@@ -248,6 +262,7 @@ var Calc = (function () {
   return {
     DIST: DIST, RESULT_KEYS: RESULT_KEYS, BANDS: BANDS,
     vo2: vo2, pctMax: pctMax, vdot: vdot, paceAt: paceAt, predictSec: predictSec,
+    hillFactor: hillFactor, HILL_K: HILL_K, HILL_MIN_PER_KM: HILL_MIN_PER_KM,
     bandFor: bandFor, repPace: repPace, tempoPct: tempoPct, tempoPace: tempoPace, recoveryFor: recoveryFor, EASY: EASY,
     parseTime: parseTime, fmtPace: fmtPace, fmtTime: fmtTime, fmtMinutes: fmtMinutes, pad: pad,
     results: results, bestResult: bestResult, paces: paces, heartRates: heartRates,
