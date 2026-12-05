@@ -1,4 +1,4 @@
-/* Train2Run — user interface, state and saving. */
+﻿/* Train2Run — user interface, state and saving. */
 (function () {
   'use strict';
 
@@ -9,8 +9,12 @@
     profile: { height: '', weight: '', age: '', vo2: '', t5k: '', t10k: '', thalf: '', tmarathon: '',
       d5k: '', d10k: '', dhalf: '', dmarathon: '',
       halfCooper: '', cooper: '', hrMax: '', hrLT1: '', hrLT2: '', level: 'intermediate' },
-    prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [true, true, true, true, true, true, true], ppgMode: '' },
-    plan: null, planKey: null, tab: 'plan', errors: []
+    prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [true, true, true, true, true, true, true], ppgMode: '', doubles: 0 },
+    plan: null, planKey: null, tab: 'plan', errors: [],
+    feedback: {},      // F13: RPE feedback of the current plan, by Track.sid
+    saved: [],         // F17: saved plans
+    currentId: null,   // saved plan the workspace was opened from / saved to
+    calMonth: ''       // F11: month shown in the calendar (YYYY-MM)
   };
 
   /* ---------- helpers ---------- */
@@ -116,6 +120,7 @@
     });
     $all('#days button').forEach(function (b) { b.classList.toggle('on', !!state.prefs.days[+b.getAttribute('data-day')]); });
     $('#optionField').style.display = state.prefs.runs >= 6 ? '' : 'none';
+    $('#doublesField').style.display = state.profile.level === 'advanced' ? '' : 'none';
     renderPPGNote();
     renderPrep();
   }
@@ -264,9 +269,13 @@
     var plan = Plan.build({
       raceDate: state.race.date, startDate: info.startDate, raceKey: state.race.distance, targetSec: targetSec(),
       runs: state.prefs.runs, option: state.prefs.option, ppg: state.prefs.ppg, maxWeekly: maxWeekly(),
-      avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double'
+      avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double',
+      doubles: state.profile.level === 'advanced' ? +state.prefs.doubles || 0 : 0
     });
-    if (!plan.error) plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
+    if (!plan.error) {
+      plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
+      plan.builtAt = Date.now();
+    }
     return plan;
   }
   // A plan saved with older calculation rules is rebuilt silently when its inputs
@@ -275,11 +284,120 @@
     if (!state.plan || state.plan.model === Plan.MODEL || state.planKey !== inputsKey()) return;
     try {
       if (validate().length || (ppgShortage() && state.prefs.ppgMode !== 'double')) return;
+      var wasSaved = isSaved();
       var plan = makePlan();
       if (plan.error) return;
       state.plan = plan;
+      if (wasSaved) storeEntry(currentEntry()); // same plan, current rules: keep the saved copy in step
       save();
     } catch (e) { /* keep the old plan; the outdated banner explains it */ }
+  }
+
+  /* ---------- F17: saved plans per goal ---------- */
+  function goalOf(race) { return (race.name || '').trim().toLowerCase() + '|' + race.date + '|' + race.distance; }
+  function snapshotKey() {
+    return JSON.stringify({ r: state.race, p: state.profile, f: state.prefs, b: state.plan ? state.plan.builtAt || 0 : 0 });
+  }
+  function currentEntry() {
+    return state.saved.filter(function (e) { return e.id === state.currentId; })[0] || null;
+  }
+  function isSaved() { var e = currentEntry(); return !!(e && e.key === snapshotKey()); }
+  function entryName(e) {
+    var r = e.race;
+    return r.name ? r.name : t('planName', { dist: t('d' + r.distance), date: r.date ? fmtDate(r.date) : '—' });
+  }
+  function storeEntry(e) {
+    e.race = clone(state.race); e.profile = clone(state.profile); e.prefs = clone(state.prefs);
+    e.plan = clone(state.plan); e.planKey = state.planKey; e.feedback = clone(state.feedback || {});
+    e.savedAt = Date.now(); e.key = snapshotKey();
+  }
+  function savePlan() {
+    if (!state.plan) return;
+    var e = currentEntry();
+    if (!e || goalOf(e.race) !== goalOf(state.race)) {
+      e = { id: 'p' + Date.now().toString(36) };
+      state.saved.unshift(e);
+    }
+    storeEntry(e);
+    state.currentId = e.id;
+    save();
+    renderSaved();
+    renderResult();
+  }
+  function openPlan(id) {
+    var e = state.saved.filter(function (x) { return x.id === id; })[0];
+    if (!e) return;
+    function go() {
+      state.race = clone(e.race); state.profile = clone(e.profile); state.prefs = clone(e.prefs);
+      state.plan = clone(e.plan); state.planKey = e.planKey; state.feedback = clone(e.feedback || {});
+      state.currentId = e.id; state.errors = []; state.tab = 'plan'; state.calMonth = '';
+      refreshStalePlan();
+      save();
+      renderAll();
+    }
+    if (state.plan && !isSaved() && state.currentId !== id) {
+      confirmBox(t('confirmOpenTitle'), t('confirmOpenText', { n: entryName(e) }), t('openAnyway'), go);
+    } else go();
+  }
+  function deletePlan(id) {
+    var e = state.saved.filter(function (x) { return x.id === id; })[0];
+    if (!e) return;
+    confirmBox(t('confirmDelTitle'), t('confirmDelText', { n: entryName(e) }), t('deletePlan'), function () {
+      state.saved = state.saved.filter(function (x) { return x.id !== id; });
+      if (state.currentId === id) state.currentId = null;
+      save();
+      renderSaved();
+      renderResult();
+    }, true);
+  }
+  function renderSaved() {
+    var el = $('#myPlans');
+    if (!state.saved.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
+    el.style.display = '';
+    el.innerHTML = '<h3>' + esc(t('myPlans')) + '</h3><ul class="plans">' + state.saved.map(function (e) {
+      var r = e.race, ts = ((parseFloat(r.th) || 0) * 60 + (parseFloat(r.tm) || 0)) * 60 + (parseFloat(r.ts) || 0);
+      var cur = e.id === state.currentId;
+      return '<li class="' + (cur ? 'cur' : '') + '"><div class="p-main"><b>' + esc(entryName(e)) + '</b>' + (cur ? ' <span class="pill">' + esc(t('currentPlan')) + '</span>' : '') +
+        '<span class="muted">' + esc(t('d' + r.distance)) + (ts ? ' · ' + Calc.fmtTime(ts) : '') + (r.date ? ' · ' + esc(fmtDate(r.date)) : '') +
+        ' · ' + esc(t('savedOn', { d: fmtDate(Plan.iso(new Date(e.savedAt))) })) + '</span></div>' +
+        '<div class="p-act">' + (cur ? '' : '<button type="button" class="link" data-open-plan="' + esc(e.id) + '">' + esc(t('openPlan')) + '</button>') +
+        '<button type="button" class="link danger" data-del-plan="' + esc(e.id) + '">' + esc(t('deletePlan')) + '</button></div></li>';
+    }).join('') + '</ul>';
+  }
+
+  /* ---------- F18: clear values ---------- */
+  function clearAll() {
+    confirmBox(t('confirmClearTitle'), t('confirmClearText'), t('clearOk'), function () {
+      var fresh = clone(DEFAULT);
+      fresh.lang = state.lang; fresh.saved = state.saved;
+      Object.keys(state).forEach(function (k) { delete state[k]; });
+      merge(state, fresh);
+      save();
+      renderAll();
+    }, true);
+  }
+
+  /* ---------- dialogs ---------- */
+  function showModal(inner, onClick) {
+    closeModal();
+    var m = document.createElement('div');
+    m.className = 'modal-back';
+    m.id = 'modal';
+    m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">' + inner + '</div>';
+    document.body.appendChild(m);
+    m.addEventListener('click', function (e) {
+      if (e.target === m || e.target.closest('[data-close]')) { closeModal(); return; }
+      if (onClick) onClick(e);
+    });
+    return m;
+  }
+  function confirmBox(title, text, okLabel, onOk, danger) {
+    var m = showModal('<h3 id="modalTitle">' + esc(title) + '</h3><p>' + esc(text) + '</p><div class="modal-actions">' +
+      '<button type="button" class="' + (danger ? 'btn-danger' : 'btn-primary') + '" data-ok>' + esc(okLabel) + '</button>' +
+      '<button type="button" class="link" data-close>' + esc(t('cancel')) + '</button></div>', function (e) {
+      if (e.target.closest('[data-ok]')) { closeModal(); onOk(); }
+    });
+    m.querySelector('[data-ok]').focus();
   }
 
   /* ---------- right panel ---------- */
@@ -290,12 +408,257 @@
         '</p><button type="button" class="btn-primary" data-action="build">' + esc(t('build')) + '</button></div>';
       return;
     }
-    var html = '<div class="tabs"><button type="button" data-tab="plan" class="' + (state.tab === 'plan' ? 'on' : '') + '">' + esc(t('tabPlan')) +
-      '</button><button type="button" data-tab="paces" class="' + (state.tab === 'paces' ? 'on' : '') + '">' + esc(t('tabPaces')) + '</button></div>';
+    // Keep open session cards and the scroll position across re-renders (feedback edits).
+    var open = $all('#result details[open]').map(function (d) { return d.getAttribute('data-sid'); });
+    var scroll = el.scrollTop;
+    var tabs = [['plan', 'tabPlan'], ['cal', 'tabCal'], ['track', 'tabTrack'], ['paces', 'tabPaces']];
+    if (!tabs.some(function (x) { return x[0] === state.tab; })) state.tab = 'plan';
+    var html = '<div class="tabs">' + tabs.map(function (x) {
+      return '<button type="button" data-tab="' + x[0] + '" class="' + (state.tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + '</button>';
+    }).join('') + '</div>';
+    var saved = isSaved();
+    html += '<div class="toolbar"><button type="button" class="' + (saved ? 'btn-saved' : 'btn-outline') + ' small" data-action="save">' +
+      esc(t(saved ? 'savedPlan' : 'savePlan')) + '</button>' +
+      '<button type="button" class="btn-outline small" data-action="ics">' + esc(t('exportIcs')) + '</button>' +
+      '<span class="muted small" id="toolNote"></span></div>';
     html += '<div id="outdated"></div>';
-    html += state.tab === 'paces' ? pacesHtml() : planHtml(state.plan);
+    if (state.tab !== 'paces') html += adviceHtml(state.plan);
+    html += state.tab === 'paces' ? pacesHtml() : state.tab === 'cal' ? calHtml(state.plan) : state.tab === 'track' ? trackHtml(state.plan) : planHtml(state.plan);
     el.innerHTML = html;
+    open.forEach(function (id) { var d = el.querySelector('details[data-sid="' + id + '"]'); if (d) d.open = true; });
+    el.scrollTop = scroll;
     renderOutdated();
+  }
+
+  /* ---------- session names (calendar, .ics, advice) ---------- */
+  function sessName(s) {
+    var n = t('n_' + s.type), half = s.pm ? ' (' + t('pm') + ')' : s.am ? ' (' + t('am') + ')' : '';
+    switch (s.type) {
+      case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′';
+      case 'T': return n + half + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
+      case 'X': return n + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
+      case 'RP': return n + ' ' + s.reps + ' × ' + fmtDist(s.repDist);
+      case 'SPR': return n + ' 6 × 15″';
+      case 'RACE': return n + ' ' + t('d' + state.plan.raceKey);
+    }
+    return n;
+  }
+  /** Compact label for narrow calendars (phones): "Tempo ☀ 3×10′", "Sess. X 12×1′", "SL 80′". */
+  function sessShort(s) {
+    var n = t('s_' + s.type), x = function (a, b) { return a + '×' + b; };
+    switch (s.type) {
+      case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′';
+      case 'T': return n + (s.pm ? ' ☾' : s.am ? ' ☀' : '') + ' ' + x(s.reps, fmtLen(s.repSec));
+      case 'X': return n + ' ' + x(s.reps, fmtLen(s.repSec));
+      case 'RP': return n + ' ' + x(s.reps, fmtDist(s.repDist).replace(' ', ''));
+    }
+    return n;
+  }
+  function longDay(ds) { return fmtDate(ds, { weekday: 'long', day: 'numeric', month: 'long' }); }
+
+  /* ---------- F14: advice ---------- */
+  function adviceHtml(plan) {
+    var a = Track.advice(plan, state.feedback);
+    if (!a) return '';
+    var f = state.feedback[Track.sid(a.from)];
+    var why = a.reason === 'much' ? t('advMuch', { s: sessName(a.from), d: longDay(a.from.date), r: f.rpe, e: a.from.effort }) : t('advTwice');
+    var s = a.session, tip;
+    if (a.tip === 'X') tip = t('adv_X', { d: longDay(s.date), n: Math.round(s.reps * 2 / 3), m: s.reps });
+    else if (a.tip === 'T') tip = t('adv_T', { d: longDay(s.date), s: s.reps + ' × ' + fmtLen(s.repSec), p: P(s.pace.slow) });
+    else if (a.tip === 'RP') tip = t('adv_RP', { d: longDay(s.date), n: Math.max(1, s.reps - 1), dist: fmtDist(s.repDist), m: s.reps });
+    else if (a.tip === 'monday') tip = t('adv_monday', { d: fmtShort(s.date) });
+    else tip = t('adv_rest');
+    return '<div class="box advice"><strong>' + esc(t('advTitle')) + '</strong><p>' + esc(why) + '</p><p><b>→ ' + esc(tip) + '</b></p></div>';
+  }
+
+  /* ---------- F13: feedback ---------- */
+  function feedbackHtml(s) {
+    var id = Track.sid(s), f = state.feedback[id] || {}, a = Track.actualLoad(state.feedback, s);
+    var opts = '<option value="">–</option>';
+    for (var i = 1; i <= 10; i++) opts += '<option value="' + i + '"' + (String(f.rpe) === String(i) ? ' selected' : '') + '>' + i + '</option>';
+    return '<div class="fb" data-sid="' + esc(id) + '"><div class="fb-title">' + esc(t('fbTitle')) + '</div><div class="fb-row">' +
+      '<label class="chk"><input type="checkbox" data-fb="done"' + (f.done ? ' checked' : '') + '> ' + esc(t('fbDone')) + '</label>' +
+      '<label class="fb-f"><span>' + esc(t('fbRpe')) + '</span><select data-fb="rpe">' + opts + '</select></label>' +
+      '<span class="muted small">' + esc(t('fbPlanned', { e: s.effort })) + '</span>' +
+      '<label class="fb-f"><span>' + esc(t('fbDur')) + '</span><input type="number" min="0" class="w-s" data-fb="dur" value="' + esc(f.dur || '') +
+      '" placeholder="' + Math.round(s.dur) + '"></label></div>' +
+      '<input type="text" class="fb-note" data-fb="note" value="' + esc(f.note || '') + '" placeholder="' + esc(t('fbNote')) + '">' +
+      '<div class="fb-load">' + esc(a !== null ? t('fbLoad', { n: num(a) }) : t('fbNoLoad')) + '</div></div>';
+  }
+  function setFeedback(id, field, el) {
+    var f = state.feedback[id] || {};
+    if (field === 'done') f.done = el.checked;
+    else if (field === 'rpe') { f.rpe = el.value; if (el.value) f.done = true; }
+    else f[field] = el.value;
+    if (!f.done && !f.rpe && !f.dur && !f.note) delete state.feedback[id]; else state.feedback[id] = f;
+    var e = currentEntry();
+    if (e && goalOf(e.race) === goalOf(state.race)) e.feedback = clone(state.feedback); // feedback of an opened plan is saved with it
+    save();
+    renderResult();
+    var m = $('#modal');
+    if (m && m.getAttribute('data-sid') === id) openSession(id);
+  }
+  function openSession(id) {
+    var s = Track.find(state.plan, id);
+    if (!s) return;
+    var m = showModal('<div class="modal-head"><h3 id="modalTitle"><span class="tag tag-' + s.type + '">' + esc(sessName(s)) + '</span></h3>' +
+      '<button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>' +
+      '<p class="muted">' + esc(longDay(s.date)) + ' · ' + esc(Calc.fmtMinutes(s.dur)) + '</p>' +
+      '<div class="detail in-modal">' + detailHtml(s) + '</div>');
+    m.setAttribute('data-sid', id);
+    m.querySelector('.modal').classList.add('wide');
+  }
+
+  /* ---------- F11: calendar ---------- */
+  function monthKey(d) { return d.getFullYear() + '-' + Calc.pad(d.getMonth() + 1); }
+  function planMonths(plan) {
+    var out = [], d = Plan.toDate(plan.startDate), end = Plan.toDate(plan.raceDate);
+    d = new Date(d.getFullYear(), d.getMonth(), 1, 12);
+    while (d <= end) { out.push(monthKey(d)); d = new Date(d.getFullYear(), d.getMonth() + 1, 1, 12); }
+    return out;
+  }
+  function calHtml(plan) {
+    var months = planMonths(plan), today = Plan.iso(new Date());
+    var cur = months.indexOf(state.calMonth) >= 0 ? state.calMonth : months.indexOf(today.slice(0, 7)) >= 0 ? today.slice(0, 7) : months[0];
+    state.calMonth = cur;
+    var i = months.indexOf(cur), y = +cur.slice(0, 4), m = +cur.slice(5, 7);
+    var first = new Date(y, m - 1, 1, 12), last = new Date(y, m, 0, 12);
+    var start = Plan.addDays(first, -Plan.weekday(first)), end = Plan.addDays(last, 6 - Plan.weekday(last));
+    var byDate = {};
+    Track.sessions(plan).forEach(function (s) { (byDate[s.date] = byDate[s.date] || []).push(s); });
+    var title = first.toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
+    var h = '<div class="cal-head"><button type="button" class="btn-outline small" data-cal="-1" aria-label="' + esc(t('calPrev')) + '"' + (i <= 0 ? ' disabled' : '') + '>‹</button>' +
+      '<h3>' + esc(title) + '</h3><button type="button" class="btn-outline small" data-cal="1" aria-label="' + esc(t('calNext')) + '"' + (i >= months.length - 1 ? ' disabled' : '') + '>›</button></div>' +
+      '<p class="muted small">' + esc(t('calHint')) + '</p><div class="cal">';
+    for (var w = 0; w < 7; w++) h += '<div class="cal-wd">' + esc(t('wd' + w)) + '</div>';
+    for (var d = start; d <= end; d = Plan.addDays(d, 1)) {
+      var ds = Plan.iso(d), inPlan = ds >= plan.startDate && ds <= plan.raceDate;
+      var cls = 'cal-day' + (d.getMonth() !== m - 1 ? ' out' : '') + (inPlan ? '' : ' off') + (ds === today ? ' today' : '');
+      h += '<div class="' + cls + '"><span class="cal-n">' + d.getDate() + '</span>';
+      (byDate[ds] || []).forEach(function (s) {
+        var done = Track.isDone(state.feedback, s);
+        h += '<button type="button" class="chip tag-' + s.type + (done ? ' done' : '') + '" data-open="' + esc(Track.sid(s)) + '" title="' + esc(sessName(s) + ' · ' + Calc.fmtMinutes(s.dur)) + '">' +
+          (done ? '✓ ' : '') + '<span class="full">' + esc(sessName(s)) + '</span><span class="short">' + esc(sessShort(s)) + '</span></button>';
+      });
+      h += '</div>';
+    }
+    return h + '</div>';
+  }
+
+  /* ---------- F15: tracking (planned vs actual load) ---------- */
+  var C_PLAN = '#e07b00', C_ACT = '#2e8656';
+  function niceMax(v) {
+    if (v <= 0) return 1;
+    var p = Math.pow(10, Math.floor(Math.log(v) / Math.LN10)), n = v / p;
+    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
+  }
+  function topRounded(x, y, w, h, r) {
+    if (h <= 0) return '';
+    r = Math.min(r, w / 2, h);
+    return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) +
+      'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  }
+  function chartFrame(max, W, H, L, B, T, n, label) {
+    var g = '', ticks = 4, ih = H - T - B;
+    for (var k = 0; k <= ticks; k++) {
+      var v = max * k / ticks, y = T + ih - ih * k / ticks;
+      g += '<line x1="' + L + '" x2="' + W + '" y1="' + y + '" y2="' + y + '" class="grid' + (k ? '' : ' base') + '"/>' +
+        '<text x="' + (L - 6) + '" y="' + (y + 4) + '" class="ax" text-anchor="end">' + esc(num(v)) + '</text>';
+    }
+    var gw = (W - L) / n, every = Math.ceil(n / 12);
+    for (var i = 0; i < n; i++) {
+      if (i % every && i !== n - 1) continue;
+      g += '<text x="' + (L + gw * (i + 0.5)) + '" y="' + (H - 8) + '" class="ax" text-anchor="middle">' + esc(label(i)) + '</text>';
+    }
+    return g;
+  }
+  function legendHtml() {
+    return '<div class="legend"><span><i style="background:' + C_PLAN + '"></i>' + esc(t('trPlanned')) + '</span><span><i style="background:' + C_ACT + '"></i>' + esc(t('trActual')) + '</span></div>';
+  }
+  function trackHtml(plan) {
+    var S = Track.series(plan, state.feedback), n = S.length;
+    // Drawn at the panel's real width so text stays at its true size.
+    var W = Math.max(300, Math.min(900, ($('#result').clientWidth || 680) - 42)), H = 210, L = 48, B = 26, T = 10, ih = H - T - B, gw = (W - L) / n;
+    var weekLbl = function (i) { return (LANG === 'fr' ? 'S' : 'W') + S[i].index; };
+    var anyRated = S.some(function (x) { return x.rated; });
+    var lastRated = -1;
+    S.forEach(function (x, i) { if (x.rated) lastRated = i; });
+    var tip = function (x) {
+      return t('week', { n: x.index }) + ' · ' + t('trPlanned') + ' ' + num(x.planned) + ' · ' + t('trActual') + ' ' + (x.rated ? num(x.actual) : '–') +
+        ' · ' + t('trDone') + ' ' + x.done + '/' + x.count;
+    };
+
+    // Weekly bars: planned and actual side by side, 2px gap.
+    var max = niceMax(Math.max.apply(null, S.map(function (x) { return Math.max(x.planned, x.actual); })));
+    var bw = Math.max(3, Math.min(16, (gw - 8) / 2 - 1));
+    var bars = chartFrame(max, W, H, L, B, T, n, weekLbl);
+    S.forEach(function (x, i) {
+      var cx = L + gw * (i + 0.5), hp = ih * x.planned / max, ha = ih * x.actual / max;
+      bars += '<path d="' + topRounded(cx - bw - 1, T + ih - hp, bw, hp, 4) + '" fill="' + C_PLAN + '"/>';
+      if (x.rated) bars += '<path d="' + topRounded(cx + 1, T + ih - ha, bw, ha, 4) + '" fill="' + C_ACT + '"/>';
+      bars += '<rect class="hit" x="' + (L + gw * i) + '" y="' + T + '" width="' + gw + '" height="' + ih + '"><title>' + esc(tip(x)) + '</title></rect>';
+    });
+
+    // Cumulative lines (same unit, one axis). Actual stops at the last rated week.
+    var cmax = niceMax(S[n - 1].cumPlanned);
+    var lines = chartFrame(cmax, W, H, L, B, T, n, weekLbl);
+    function pts(key, upto) {
+      var p = [];
+      for (var i = 0; i <= upto; i++) p.push((L + gw * (i + 0.5)).toFixed(1) + ',' + (T + ih - ih * S[i][key] / cmax).toFixed(1));
+      return p;
+    }
+    var pp = pts('cumPlanned', n - 1);
+    lines += '<polyline points="' + pp.join(' ') + '" fill="none" stroke="' + C_PLAN + '" stroke-width="2" stroke-linejoin="round"/>';
+    var lastP = pp[n - 1].split(',');
+    lines += '<text x="' + (+lastP[0] - 6) + '" y="' + (+lastP[1] - 8) + '" class="dlbl" text-anchor="end">' + esc(t('trPlanned')) + '</text>';
+    if (lastRated >= 0) {
+      var pa = pts('cumActual', lastRated);
+      lines += '<polyline points="' + pa.join(' ') + '" fill="none" stroke="' + C_ACT + '" stroke-width="2" stroke-linejoin="round"/>';
+      pa.forEach(function (p) { var c = p.split(','); lines += '<circle cx="' + c[0] + '" cy="' + c[1] + '" r="4" fill="' + C_ACT + '" stroke="#fff" stroke-width="2"/>'; });
+      var la = pa[pa.length - 1].split(',');
+      lines += '<text x="' + (+la[0] + 8) + '" y="' + (+la[1] + 14) + '" class="dlbl">' + esc(t('trActual')) + '</text>';
+    }
+    S.forEach(function (x, i) {
+      lines += '<rect class="hit" x="' + (L + gw * i) + '" y="' + T + '" width="' + gw + '" height="' + ih + '"><title>' +
+        esc(t('week', { n: x.index }) + ' · ' + t('trPlanned') + ' ' + num(x.cumPlanned) + (i <= lastRated ? ' · ' + t('trActual') + ' ' + num(x.cumActual) : '')) + '</title></rect>';
+    });
+
+    var tot = S[n - 1], doneN = S.reduce(function (a, x) { return a + x.done; }, 0), cnt = S.reduce(function (a, x) { return a + x.count; }, 0);
+    var h = anyRated ? '<p>' + esc(t('trSummary', { a: num(tot.cumActual), p: num(tot.cumPlanned), pct: Math.round(tot.cumActual / tot.cumPlanned * 100), d: doneN, n: cnt })) + '</p>'
+      : '<div class="box ok">' + esc(t('trEmpty')) + '</div>';
+    h += '<h3 class="sec">' + esc(t('trWeek')) + '</h3>' + legendHtml() +
+      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('trWeek')) + '">' + bars + '</svg>';
+    h += '<h3 class="sec">' + esc(t('trCum')) + '</h3>' + legendHtml() +
+      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('trCum')) + '">' + lines + '</svg>';
+    h += '<div class="scroll-x"><table class="t"><tr><th>' + esc(t('trWeekCol')) + '</th><th>' + esc(t('trPlanned')) + '</th><th>' + esc(t('trActual')) +
+      '</th><th>' + esc(t('trDone')) + '</th><th>' + esc(t('trCum')) + '</th></tr>';
+    S.forEach(function (x, i) {
+      h += '<tr><td>' + esc(t('week', { n: x.index })) + ' <span class="muted">' + esc(fmtShort(x.start)) + '</span></td><td>' + num(x.planned) + '</td><td>' +
+        (x.rated ? '<b>' + num(x.actual) + '</b>' : '–') + '</td><td>' + x.done + '/' + x.count + '</td><td class="muted">' + num(x.cumPlanned) +
+        (i <= lastRated ? ' / <b>' + num(x.cumActual) + '</b>' : '') + '</td></tr>';
+    });
+    return h + '</table></div>';
+  }
+
+  /* ---------- F12: .ics export ---------- */
+  function exportIcs() {
+    var plan = state.plan;
+    var events = Track.sessions(plan).map(function (s) {
+      var title = sessName(s) + (s.type === 'E' || s.type === 'L' ? '' : s.type === 'RACE' ? ' · ' + Calc.fmtTime(plan.targetSec) : ' · ' + Math.round(s.dur) + '′');
+      var desc = detailRows(s).map(function (r) { return t(r[0]) + ' : ' + r[1]; }).join('\n') + '\n\nTrain2Run';
+      return { uid: Track.sid(s).replace(/\|/g, '-') + '-' + (plan.builtAt || 0) + '@train2run', date: s.date, title: title, description: desc };
+    });
+    var name = state.race.name || t('d' + plan.raceKey);
+    var txt = Track.ics(events, 'Train2Run · ' + name);
+    var blob = new Blob([txt], { type: 'text/calendar;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'train2run-' + (name.toLowerCase().normalize ? name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') : name.toLowerCase()).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.ics';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 1000);
+    var note = $('#toolNote');
+    if (note) note.textContent = t('icsDone');
   }
   function renderOutdated() {
     var el = $('#outdated');
@@ -368,8 +731,9 @@
           esc(t('n_rest')) + '</span></span><span class="what"></span><span></span></div></div>';
       }
       list.forEach(function (s) {
-        h += '<details class="sess"><summary><span class="day">' + day + '</span><span><span class="tag tag-' + s.type + '">' +
-          esc(t('n_' + s.type)) + '</span></span><span class="what">' + esc(shortText(s)) +
+        var done = Track.isDone(state.feedback, s);
+        h += '<details class="sess' + (done ? ' is-done' : '') + '" data-sid="' + esc(Track.sid(s)) + '"><summary><span class="day">' + day + '</span><span><span class="tag tag-' + s.type + '">' +
+          (done ? '✓ ' : '') + esc(t('n_' + s.type)) + '</span></span><span class="what">' + esc(shortText(s)) +
           (s.adapted ? ' <span class="adapted" title="' + esc(t('adaptedNote')) + '">↓ ' + esc(t('adaptedShort')) + '</span>' : '') +
           '</span><span class="dur">' +
           esc(Calc.fmtMinutes(s.dur)) + '</span></summary><div class="detail">' + detailHtml(s) + '</div></details>';
@@ -381,7 +745,7 @@
   function shortText(s) {
     switch (s.type) {
       case 'E': case 'L': return P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
-      case 'T': return s.reps + ' × ' + fmtLen(s.repSec) + ' · ' + P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
+      case 'T': return (s.pm ? t('pm') + ' · ' : s.am ? t('am') + ' · ' : '') + s.reps + ' × ' + fmtLen(s.repSec) + ' · ' + P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
       case 'X': return t('mainX', { reps: s.reps, len: fmtLen(s.repSec) });
       case 'RP': return s.reps + ' × ' + fmtDist(s.repDist) + ' · ' + P(s.pace.mid) + ' /km';
       case 'SPR': return '6 × 15″';
@@ -392,6 +756,9 @@
   }
 
   function detailHtml(s) {
+    return '<dl>' + detailRows(s).map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>' + feedbackHtml(s);
+  }
+  function detailRows(s) {
     var hr = Calc.heartRates(state.profile), rows = [];
     var hrNone = t('hrNone');
     function hrRange(z) { return hr ? t('hrEasy', { a: hr.zones[z][0], b: hr.zones[z][1] }) : hrNone; }
@@ -443,7 +810,7 @@
     rows.push(['f_dur', dur]);
     rows.push(['f_effort', s.effort + '/10']);
     rows.push(['f_load', num(s.load)]);
-    return '<dl>' + rows.map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>';
+    return rows;
   }
 
   function badge(estimated) { return estimated ? '<span class="est">' + esc(t('estimated')) + '</span>' : '<span class="meas">' + esc(t('measured')) + '</span>'; }
@@ -507,6 +874,8 @@
     renderControls();
     renderProb();
     renderOutdated();
+    var b = $('#result [data-action="save"]');
+    if (b) { var ok = isSaved(); b.className = (ok ? 'btn-saved' : 'btn-outline') + ' small'; b.textContent = t(ok ? 'savedPlan' : 'savePlan'); }
   }
   function bind() {
     $all('input[data-bind]').forEach(function (el) {
@@ -559,7 +928,33 @@
     $('#result').addEventListener('click', function (e) {
       var tab = e.target.closest('[data-tab]');
       if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); return; }
-      if (e.target.closest('[data-action="build"]')) build();
+      if (e.target.closest('[data-action="build"]')) { build(); return; }
+      if (e.target.closest('[data-action="save"]')) { savePlan(); return; }
+      if (e.target.closest('[data-action="ics"]')) { exportIcs(); return; }
+      var cal = e.target.closest('[data-cal]');
+      if (cal) {
+        var ms = planMonths(state.plan), i = ms.indexOf(state.calMonth) + +cal.getAttribute('data-cal');
+        if (i >= 0 && i < ms.length) { state.calMonth = ms[i]; save(); renderResult(); }
+        return;
+      }
+      var op = e.target.closest('[data-open]');
+      if (op) openSession(op.getAttribute('data-open'));
+    });
+    // F13: feedback fields, in the plan list or in a session opened from the calendar
+    document.addEventListener('change', function (e) {
+      var el = e.target.closest('[data-fb]'), box = el && el.closest('[data-sid]');
+      if (box && box.classList.contains('fb')) setFeedback(box.getAttribute('data-sid'), el.getAttribute('data-fb'), el);
+    });
+    $('#clearBtn').addEventListener('click', clearAll);
+    var rs;
+    window.addEventListener('resize', function () {
+      clearTimeout(rs);
+      rs = setTimeout(function () { if (state.plan && state.tab === 'track') renderResult(); }, 200);
+    });
+    $('#myPlans').addEventListener('click', function (e) {
+      var o = e.target.closest('[data-open-plan]'), d = e.target.closest('[data-del-plan]');
+      if (o) openPlan(o.getAttribute('data-open-plan'));
+      else if (d) deletePlan(d.getAttribute('data-del-plan'));
     });
   }
 
@@ -569,6 +964,7 @@
     renderControls();
     renderProb();
     renderErrors();
+    renderSaved();
     renderResult();
   }
 

@@ -23,6 +23,9 @@
         </div>
       </header>
 
+      <!-- Saved plans (F17) -->
+      <section class="card saved" id="myPlans"></section>
+
       <!-- 1. Race -->
       <h2 class="step" data-i18n="s1Title"></h2>
       <section class="card">
@@ -144,6 +147,13 @@
             </div>
           </div>
         </div>
+        <div class="field" id="doublesField"><span class="lbl" data-i18n="doubles"></span>
+          <div class="seg" data-bind="prefs.doubles" data-num>
+            <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
+            <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
+          </div>
+          <small class="hint" data-i18n="doublesHint"></small>
+        </div>
         <div class="field" id="daysField"><span class="lbl" data-i18n="days"></span>
           <div class="seg days" id="days">
             <button type="button" data-day="0" data-i18n="wd0"></button><button type="button" data-day="1" data-i18n="wd1"></button>
@@ -158,6 +168,7 @@
 
       <div class="errors" id="errors"></div>
       <button type="button" class="btn-primary wide" id="buildBtn" data-i18n="build"></button>
+      <button type="button" class="btn-clear wide" id="clearBtn" data-i18n="clearValues"></button>
       <p class="footer" data-i18n="footer"></p>
     </aside>
 
@@ -168,6 +179,7 @@
   <script src="js/i18n.js"></script>
   <script src="js/calc.js"></script>
   <script src="js/plan.js"></script>
+  <script src="js/track.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

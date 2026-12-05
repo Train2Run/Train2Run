@@ -164,7 +164,7 @@ var Plan = (function () {
   }
 
   /* ---------- Build ---------- */
-  /** inp: { raceDate, startDate, raceKey, targetSec, runs, option, ppg, maxWeekly (min), avail[7], vdot } */
+  /** inp: { raceDate, startDate, raceKey, targetSec, runs, option, ppg, maxWeekly (min), avail[7], vdot, doubles (0–3, advanced only) } */
   function build(inp) {
     var D = toDate(inp.raceDate), S = toDate(inp.startDate);
     var totalDays = daysBetween(S, D) + 1;
@@ -228,6 +228,7 @@ var Plan = (function () {
           }
           week.sessions.push(s);
         }
+        addDoubles(week, inp, pc);
         // The long run stays the longest session of the week.
         var maxOther = 0, lSess = null;
         week.sessions.forEach(function (x) { if (x.type === 'L') lSess = x; else maxOther = Math.max(maxOther, x.dur); });
@@ -298,7 +299,19 @@ var Plan = (function () {
       var old = w.sessions[best];
       var n = thresholdSession(toDate(old.date), REDUCED[old.fmt], pc);
       n.adapted = true;
+      if (old.pm) n.pm = true;
+      if (old.am) n.am = true;
       w.sessions[best] = n; return true;
+    },
+    // Double threshold: drop an evening session (the day keeps its morning tempo).
+    D: function (w) {
+      var i = -1;
+      w.sessions.forEach(function (s, j) { if (s.pm) i = j; });
+      if (i < 0) return false;
+      var date = w.sessions[i].date;
+      w.sessions.splice(i, 1);
+      w.sessions.forEach(function (s) { if (s.date === date && s.am) { s.am = false; s.adapted = true; } });
+      return true;
     },
     // One race-pace rep fewer (never below 2).
     RP: function (w) {
@@ -333,7 +346,7 @@ var Plan = (function () {
   };
   // Max weekly time: easy volume first. Load spikes: hard sessions first (keeps the intensity balance).
   // Too much quality for the running time: lighter quality only.
-  var ORDER = { time: ['E', 'L', 'Q', 'L2', 'RP', 'RPd', 'Eany'], load: ['Q', 'E', 'L', 'RP', 'RPd', 'L2'], share: ['Q', 'RP', 'RPd'] };
+  var ORDER = { time: ['E', 'L', 'Q', 'D', 'L2', 'RP', 'RPd', 'Eany'], load: ['Q', 'D', 'E', 'L', 'RP', 'RPd', 'L2'], share: ['Q', 'D', 'RP', 'RPd'] };
   function trimOnce(w, pc, mode) {
     recalc(w);
     var steps = ORDER[mode];
@@ -424,6 +437,18 @@ var Plan = (function () {
     for (var off = 6; off >= 0; off--) if (used[off]) week.sessions.push(used[off]);
   }
 
+  /** F16 double threshold (advanced runners): the first N tempo days get an evening tempo session.
+   *  Never on X-session or race-pace days (only type T), never in race week (not called there). */
+  function addDoubles(week, inp, pc) {
+    var n = Math.min(3, inp.doubles || 0);
+    if (!n) return;
+    week.sessions.filter(function (s) { return s.type === 'T'; }).slice(0, n).forEach(function (am) {
+      var pm = thresholdSession(toDate(am.date), am.repSec <= 180 ? '20x45s' : '10x3', pc);
+      pm.pm = true; am.am = true;
+      week.sessions.splice(week.sessions.indexOf(am) + 1, 0, pm);
+    });
+  }
+
   function addPPG(week, inp, map) {
     var n = inp.ppg || 0;
     // A partial first week gets PPG in proportion to its days.
@@ -503,7 +528,7 @@ var Plan = (function () {
       if (full && w.phase === 'general') {
         var want = {}, got = {};
         TEMPLATES[plan.templateKey].seq.forEach(function (x) { if (x) want[x[0]] = (want[x[0]] || 0) + 1; });
-        runs.forEach(function (s) { got[s.type] = (got[s.type] || 0) + 1; });
+        runs.forEach(function (s) { if (!s.pm) got[s.type] = (got[s.type] || 0) + 1; });
         Object.keys(want).concat(Object.keys(got)).forEach(function (t) {
           if ((want[t] || 0) !== (got[t] || 0)) issues.push({ code: 'typeCount', week: w.index, type: t });
         });
