@@ -147,7 +147,7 @@ var Plan = (function () {
       return session(date, 'X', { fmt: fmtId, reps: f.reps, repSec: f.dur, rec: f.rec, hill: true,
         dur: m.total, cooldown: m.cooldown, pace: { ref: pc.predicted['5k'] / 5 } });
     }
-    var rp = Calc.repPace(pc.lt2, f.dur);
+    var rp = Calc.tempoPace(pc.lt2, f.dur); // tempo: just under LT2, slower for longer reps
     return session(date, 'T', { fmt: fmtId, reps: f.reps, repSec: f.dur, rec: f.rec,
       thresholdMin: f.reps * f.dur / 60, dur: m.total, cooldown: m.cooldown,
       pace: { fast: rp.fast, slow: rp.slow, mid: rp.mid } });

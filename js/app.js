@@ -456,9 +456,12 @@
     if (hr && hr.warning) h += '<div class="box warn">' + esc(t('hrWarning')) + '</div>';
     if (hr) h += '<p class="muted">' + esc(t('maxHr')) + ': <b>' + hr.max + ' bpm</b>' + badge(hr.maxEst) + '</p>';
 
-    h += '<h3 class="sec">' + esc(t('repPaces')) + '</h3><div class="scroll-x"><table class="t"><tr><th></th><th>/km</th><th></th></tr>';
-    pc.reps.forEach(function (r) {
-      h += '<tr><td>' + esc(t(r.band)) + '</td><td><b>' + P(r.fast) + '–' + P(r.slow) + '</b></td><td class="muted">' + P(r.mid) + '</td></tr>';
+    h += '<h3 class="sec">' + esc(t('repPaces')) + '</h3><div class="scroll-x"><table class="t"><tr><th>' + esc(t('repLen')) +
+      '</th><th>/km</th><th></th><th>' + esc(t('vsLT2')) + '</th></tr>';
+    pc.tempo.forEach(function (r) {
+      var pct = Math.round(r.pct * 10) / 10;
+      h += '<tr><td>' + esc(fmtLen(r.sec)) + '</td><td><b>' + P(r.fast) + '–' + P(r.slow) + '</b></td><td class="muted">' + P(r.mid) +
+        '</td><td class="muted">' + (pct > 0 ? '+' : pct < 0 ? '−' : '') + esc(num(Math.abs(pct), 1)) + ' %</td></tr>';
     });
     h += '</table></div>';
 

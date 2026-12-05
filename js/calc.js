@@ -46,6 +46,25 @@ var Calc = (function () {
     var fast = T * (1 + b.lo / 100), slow = T * (1 + b.hi / 100);
     return { fast: fast, slow: slow, mid: Math.round((fast + slow) / 2 / 5) * 5, band: b.id };
   }
+  /* Tempo pace by rep length, generalised from the reference table: each band's fast edge sits at its
+     shortest rep and its slow edge at its longest rep, which gives a continuous curve (rep length in s →
+     % slower than LT2): 45″ −1 %, 1′ +1 %, 3′ +3 %, 5′ +6 %, 12′ +9 %, linear in between, flat outside. */
+  var TEMPO_CURVE = [[45, -1], [60, 1], [180, 3], [300, 6], [720, 9]];
+  var TEMPO_RANGE = 1; // ± % around the target
+  function tempoPct(durSec) {
+    var c = TEMPO_CURVE;
+    if (durSec <= c[0][0]) return c[0][1];
+    for (var i = 1; i < c.length; i++) {
+      if (durSec <= c[i][0]) return c[i - 1][1] + (c[i][1] - c[i - 1][1]) * (durSec - c[i - 1][0]) / (c[i][0] - c[i - 1][0]);
+    }
+    return c[c.length - 1][1];
+  }
+  /** Tempo pace for one rep length: target and range (±1 %, kept within −1 % … +9 % of LT2). */
+  function tempoPace(T, durSec) {
+    var p = tempoPct(durSec);
+    var lo = Math.max(p - TEMPO_RANGE, TEMPO_CURVE[0][1]), hi = Math.min(p + TEMPO_RANGE, TEMPO_CURVE[TEMPO_CURVE.length - 1][1]);
+    return { pct: p, fast: T * (1 + lo / 100), slow: T * (1 + hi / 100), mid: T * (1 + p / 100) };
+  }
   var RECOVERIES = [[45, 15], [180, 60], [360, 90], [600, 120]];
   /** Recovery (s) for a sub-threshold rep, from the nearest reference format (ties -> longer). */
   function recoveryFor(durSec) {
@@ -112,21 +131,27 @@ var Calc = (function () {
   }
 
   /* ---------- Paces ---------- */
+  var TEMPO_LENGTHS = [45, 180, 300, 360, 480, 600];
+  var EASY = [0.55, 0.65];
   function paces(vd) {
     var T = paceAt(vd, 0.88);
     var reps = BANDS.map(function (b) {
       var rp = repPace(T, b.id === 'b1' ? 50 : b.id === 'b2' ? 120 : b.id === 'b3' ? 240 : 600);
       return { band: b.id, fast: rp.fast, slow: rp.slow, mid: rp.mid };
     });
+    // Tempo paces for the rep lengths used in the plans.
+    var tempo = TEMPO_LENGTHS.map(function (d) { var tp = tempoPace(T, d); tp.sec = d; return tp; });
     var predicted = {};
     RESULT_KEYS.forEach(function (k) { predicted[k] = predictSec(DIST[k], vd); });
     return {
       vdot: vd,
       lt2: T,
       lt1: paceAt(vd, 0.80),
-      easyFast: paceAt(vd, 0.70),
-      easySlow: paceAt(vd, 0.62),
+      // Easy running (endurance fondamentale), aimed at 60–70 % of max HR: 55–65 % of VDOT.
+      easyFast: paceAt(vd, EASY[1]),
+      easySlow: paceAt(vd, EASY[0]),
       reps: reps,
+      tempo: tempo,
       predicted: predicted
     };
   }
@@ -149,7 +174,8 @@ var Calc = (function () {
       res.lt1 = Math.round(0.80 * max); res.lt1Est = true;
       res.lt2 = Math.round(0.89 * max); res.lt2Est = true;
     }
-    var easyLo = Math.round(0.70 * max), easyHi = Math.min(Math.round(0.75 * max), res.lt1 - 1);
+    // Easy running (endurance fondamentale): 60–70 % of max HR.
+    var easyLo = Math.round(0.60 * max), easyHi = Math.min(Math.round(0.70 * max), res.lt1 - 1);
     res.zones = {
       easy: [easyLo, easyHi],
       steady: [easyHi + 1, res.lt1],
@@ -222,7 +248,7 @@ var Calc = (function () {
   return {
     DIST: DIST, RESULT_KEYS: RESULT_KEYS, BANDS: BANDS,
     vo2: vo2, pctMax: pctMax, vdot: vdot, paceAt: paceAt, predictSec: predictSec,
-    bandFor: bandFor, repPace: repPace, recoveryFor: recoveryFor,
+    bandFor: bandFor, repPace: repPace, tempoPct: tempoPct, tempoPace: tempoPace, recoveryFor: recoveryFor, EASY: EASY,
     parseTime: parseTime, fmtPace: fmtPace, fmtTime: fmtTime, fmtMinutes: fmtMinutes, pad: pad,
     results: results, bestResult: bestResult, paces: paces, heartRates: heartRates,
     gainPct: gainPct, spreadFor: spreadFor, success: success, tierFor: tierFor, phi: phi,
