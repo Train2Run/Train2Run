@@ -245,16 +245,10 @@
       return;
     }
     if (!state.errors.length) {
-      var info = prepInfo();
-      var plan = Plan.build({
-        raceDate: state.race.date, startDate: info.startDate, raceKey: state.race.distance, targetSec: targetSec(),
-        runs: state.prefs.runs, option: state.prefs.option, ppg: state.prefs.ppg, maxWeekly: maxWeekly(),
-        avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double'
-      });
+      var plan = makePlan();
       if (plan.error === 'notEnoughDays') state.errors.push(['errDays', { n: plan.need }]);
       else if (plan.error) state.errors.push(['errStartAfterRace']);
       else {
-        plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
         state.plan = plan;
         state.planKey = inputsKey();
         state.tab = 'plan';
@@ -264,6 +258,28 @@
     renderErrors();
     renderResult();
     if (!state.errors.length && window.innerWidth <= 960) $('#result').scrollIntoView({ behavior: 'smooth' });
+  }
+  function makePlan() {
+    var info = prepInfo();
+    var plan = Plan.build({
+      raceDate: state.race.date, startDate: info.startDate, raceKey: state.race.distance, targetSec: targetSec(),
+      runs: state.prefs.runs, option: state.prefs.option, ppg: state.prefs.ppg, maxWeekly: maxWeekly(),
+      avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double'
+    });
+    if (!plan.error) plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
+    return plan;
+  }
+  // A plan saved with older calculation rules is rebuilt silently when its inputs
+  // are unchanged, so paces always follow the current PRD rules.
+  function refreshStalePlan() {
+    if (!state.plan || state.plan.model === Plan.MODEL || state.planKey !== inputsKey()) return;
+    try {
+      if (validate().length || (ppgShortage() && state.prefs.ppgMode !== 'double')) return;
+      var plan = makePlan();
+      if (plan.error) return;
+      state.plan = plan;
+      save();
+    } catch (e) { /* keep the old plan; the outdated banner explains it */ }
   }
 
   /* ---------- right panel ---------- */
@@ -284,8 +300,9 @@
   function renderOutdated() {
     var el = $('#outdated');
     if (!el) return;
-    el.innerHTML = state.plan && state.planKey !== inputsKey()
-      ? '<div class="box warn">' + esc(t('outdated')) + ' <button type="button" class="btn-ghost" data-action="build">' + esc(t('rebuild')) + '</button></div>'
+    var msg = !state.plan ? '' : state.planKey !== inputsKey() ? t('outdated') : state.plan.model !== Plan.MODEL ? t('outdatedModel') : '';
+    el.innerHTML = msg
+      ? '<div class="box warn">' + esc(msg) + ' <button type="button" class="btn-ghost" data-action="build">' + esc(t('rebuild')) + '</button></div>'
       : '';
   }
 
@@ -556,5 +573,6 @@
   }
 
   bind();
+  refreshStalePlan();
   renderAll();
 })();

@@ -3,7 +3,11 @@
 var Plan = (function () {
   'use strict';
 
-  var QUALITY = { T: true, X: true, RP: true };
+  // Version of the pace/plan rules. Bump it whenever a rule changes so plans
+  // saved with older rules are rebuilt (see app.js › load).
+  var MODEL = '2026-12-tempo-curve-hill-k2';
+
+  var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
   function isQ(type) { return !!QUALITY[type]; }
   function isRun(type) { return !!RUN_TYPES[type]; }
@@ -235,6 +239,7 @@ var Plan = (function () {
     }
     controlLoad(weeks, pc, warnings);
     var plan = {
+      model: MODEL,
       raceDate: inp.raceDate, startDate: inp.startDate, raceKey: inp.raceKey, targetSec: inp.targetSec,
       runs: inp.runs, templateKey: key, moved: arr.moved, map: arr.map, paces: pc, racePace: racePace,
       weeks: weeks, warnings: warnings
@@ -480,6 +485,11 @@ var Plan = (function () {
       if (cur.s.type === 'T') {
         if (cur.w.phase !== 'race' && (cur.s.thresholdMin < 15 || cur.s.thresholdMin > 30)) issues.push({ code: 'thresholdVolume', date: ds });
         if (cur.s.pace.fast < plan.paces.lt2 * 0.99 - 0.5) issues.push({ code: 'tooFast', date: ds });
+        // Tempo pace must follow the PRD curve for this exact rep length.
+        var want = Calc.tempoPace(plan.paces.lt2, cur.s.repSec);
+        if (Math.abs(cur.s.pace.mid - want.mid) > 0.5 || Math.abs(cur.s.pace.fast - want.fast) > 0.5 || Math.abs(cur.s.pace.slow - want.slow) > 0.5) {
+          issues.push({ code: 'tempoPace', date: ds });
+        }
       }
       if ((cur.s.type === 'E' || cur.s.type === 'L') && cur.s.pace.fast < plan.paces.easyFast - 0.5) issues.push({ code: 'tooFast', date: ds });
     });
@@ -510,6 +520,7 @@ var Plan = (function () {
   }
 
   return {
+    MODEL: MODEL,
     FORMATS: FORMATS, TEMPLATES: TEMPLATES, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
     templateKey: templateKey, prep: prep, arrange: arrange, patternIssues: patternIssues,
     build: build, check: check, isQ: isQ, isRun: isRun,
