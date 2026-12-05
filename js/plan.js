@@ -1,0 +1,518 @@
+/* Train2Run — plan builder and quality checks.
+   Rules: PRD.md › "Training method", F5 and "Quality checks". */
+var Plan = (function () {
+  'use strict';
+
+  var QUALITY = { T: true, X: true, RP: true };
+  var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
+  function isQ(type) { return !!QUALITY[type]; }
+  function isRun(type) { return !!RUN_TYPES[type]; }
+
+  /* ---------- Sub-threshold formats ---------- */
+  var FORMATS = {
+    '20x45s': { reps: 20, dur: 45, rec: 15 },
+    '7x3': { reps: 7, dur: 180, rec: 60 },
+    '10x3': { reps: 10, dur: 180, rec: 60 },
+    '3x6': { reps: 3, dur: 360, rec: 90 },
+    '4x6': { reps: 4, dur: 360, rec: 90 },
+    '5x6': { reps: 5, dur: 360, rec: 90 },
+    '2x10': { reps: 2, dur: 600, rec: 120 },
+    '3x10': { reps: 3, dur: 600, rec: 120 },
+    '2x8': { reps: 2, dur: 480, rec: 120 },
+    '2x5': { reps: 2, dur: 300, rec: 90 },
+    hill20: { reps: 20, dur: 60, rec: 60, hill: true },
+    hill15: { reps: 15, dur: 60, rec: 60, hill: true },
+    hill12: { reps: 12, dur: 60, rec: 60, hill: true }
+  };
+  /** Lighter versions used in the first third of the general phase (5–7 runs): rep volume grows slowly. */
+  var REDUCED = { '5x6': '4x6', '4x6': '3x6', '3x10': '2x10', '10x3': '7x3', hill20: 'hill15', hill15: 'hill12' };
+
+  /* ---------- Weekly templates (index 0 = Monday) ---------- */
+  var SIX_A = [null, ['T', '3x10'], ['E'], ['T', '5x6'], ['E'], ['T', '10x3'], ['L']];
+  var SIX_B = [null, ['T', '3x10'], ['E'], ['T', '5x6'], ['E'], ['X', 'hill20'], ['L']];
+  var TEMPLATES = {
+    '2': { seq: [null, ['E'], null, null, null, null, ['E']], range: [90, 120] },
+    '3': { seq: [null, ['E'], null, ['T', '2x10'], null, null, ['L']], L: [60, 75], range: [150, 195], tLen: [45, 60] },
+    '4': { seq: [null, ['T', '3x6'], ['E'], null, ['T', '2x10'], null, ['L']], L: [60, 90], range: [200, 245], tLen: [45, 55] },
+    '5': { seq: [null, ['E'], ['T', '5x6'], null, ['E'], ['T', '3x10'], ['L']], L: [60, 90], range: [270, 330], tLen: [55, 65] },
+    '6A': { seq: SIX_A, L: [60, 90], range: [335, 395], tLen: [55, 70] },
+    '6B': { seq: SIX_B, L: [60, 90], range: [335, 395], tLen: [55, 70] },
+    '7A': { seq: [['E']].concat(SIX_A.slice(1)), L: [60, 90], range: [380, 455], tLen: [55, 70] },
+    '7B': { seq: [['E']].concat(SIX_B.slice(1)), L: [60, 90], range: [380, 455], tLen: [55, 70] }
+  };
+  function templateKey(runs, option) { return runs >= 6 ? runs + (option === 'B' ? 'B' : 'A') : String(runs); }
+
+  /* ---------- Race-pace sessions, W-2 and W-1 Saturdays ---------- */
+  var RACE_PACE = {
+    '5k': [{ reps: 5, dist: 1000, rec: 120 }, { reps: 8, dist: 400, rec: 60 }],
+    '10k': [{ reps: 3, dist: 3000, rec: 120 }, { reps: 8, dist: 1000, rec: 90 }],
+    half: [{ reps: 3, dist: 4000, rec: 120 }, { reps: 3, dist: 3000, rec: 90 }],
+    marathon: [{ reps: 3, dist: 4000, rec: 120 }, { reps: 3, dist: 3000, rec: 90 }]
+  };
+  var RACE_EFFORT = { '5k': 8, '10k': 7, half: 7, marathon: 6 };
+  var EFFORT = { E: 3, L: 4, T: 6, X: 8, SPR: 4, RACE: 9, PPG: 5 };
+
+  /* ---------- Dates ---------- */
+  function toDate(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); }
+  function iso(d) { return d.getFullYear() + '-' + Calc.pad(d.getMonth() + 1) + '-' + Calc.pad(d.getDate()); }
+  function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
+  function weekday(d) { return (d.getDay() + 6) % 7; }
+  function daysBetween(a, b) { return Math.round((b - a) / 86400000); }
+  function round5(x) { return Math.round(x / 5) * 5; }
+  function ceil5(x) { return Math.ceil(x / 5) * 5; }
+
+  /** Preparation length: start date from weeks, or weeks from start date. */
+  function prep(raceDate, startDate, weeks) {
+    if (!raceDate) return null;
+    var D = toDate(raceDate);
+    if (startDate) {
+      var S = toDate(startDate);
+      var days = daysBetween(S, D) + 1;
+      if (days < 1) return { error: 'startAfterRace' };
+      return { startDate: startDate, weeks: Math.ceil(days / 7) };
+    }
+    var w = parseInt(weeks, 10);
+    if (w > 0) return { startDate: iso(addDays(D, -7 * w + 1)), weeks: w };
+    return null;
+  }
+
+  /* ---------- Placing the template on the user's days ---------- */
+  function patternIssues(map, runs) {
+    var issues = {};
+    for (var d = 0; d < 7; d++) {
+      var a = map[d], b = map[(d + 1) % 7], c = map[(d + 2) % 7];
+      if (a && b && isQ(a[0]) && isQ(b[0])) issues.consecutiveQuality = true;
+      if (runs === 3 && a && b) issues.noRestDay = true;
+      if (a && a[0] === 'X' && ((b && isQ(b[0])) || (c && isQ(c[0])))) issues.xRecovery = true;
+    }
+    return Object.keys(issues);
+  }
+  function combos(arr, k) {
+    var out = [];
+    (function rec(start, acc) {
+      if (acc.length === k) { out.push(acc.slice()); return; }
+      for (var i = start; i < arr.length; i++) { acc.push(arr[i]); rec(i + 1, acc); acc.pop(); }
+    })(0, []);
+    return out;
+  }
+  function arrange(seq, avail, runs) {
+    var items = [], refDays = [];
+    for (var i = 0; i < 7; i++) if (seq[i]) { items.push(seq[i]); refDays.push(i); }
+    if (refDays.every(function (d) { return avail[d]; })) return { map: seq.slice(), moved: false, issues: [] };
+    var days = [];
+    for (i = 0; i < 7; i++) if (avail[i]) days.push(i);
+    if (days.length < items.length) return { map: null, need: items.length };
+    var n = items.length, best = null;
+    combos(days, n).forEach(function (c) {
+      for (var r = 0; r < n; r++) {
+        var map = [null, null, null, null, null, null, null];
+        for (var j = 0; j < n; j++) map[c[j]] = items[(j + r) % n];
+        var hard = patternIssues(map, runs).length, soft = 0;
+        for (var d = 0; d < 7; d++) {
+          var s = map[d];
+          if (!s) continue;
+          if (s[0] === 'L' && d < 5) soft += 3;
+          if (runs === 5 && s[0] === 'L' && !(map[(d + 6) % 7] && map[(d + 6) % 7][0] === 'T')) soft += 2;
+          if (runs === 2 && map[(d + 1) % 7]) soft += 2;
+          if (!seq[d] || seq[d][0] !== s[0]) soft += 1;
+        }
+        var total = hard * 100 + soft;
+        if (!best || total < best.total) best = { map: map, total: total };
+      }
+    });
+    return { map: best.map, moved: true, issues: patternIssues(best.map, runs) };
+  }
+
+  /* ---------- Sessions ---------- */
+  function qualityMinutes(f, repSec) {
+    var dur = repSec || f.dur;
+    var sub = 20 + f.reps * dur / 60 + (f.reps - 1) * f.rec / 60;
+    var cd = sub < 50 ? 8 : 5;
+    return { total: Math.round(sub + cd), cooldown: cd };
+  }
+  function session(date, type, extra) {
+    var s = { date: iso(date), wd: weekday(date), type: type };
+    for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) s[k] = extra[k];
+    s.effort = s.effort || EFFORT[type] || 3;
+    s.load = Math.round(s.dur * s.effort);
+    return s;
+  }
+  function easySession(date, type, dur, pc) {
+    return session(date, type, { dur: dur, pace: { fast: pc.easyFast, slow: pc.easySlow } });
+  }
+  function thresholdSession(date, fmtId, pc) {
+    var f = FORMATS[fmtId];
+    var m = qualityMinutes(f);
+    if (f.hill) {
+      return session(date, 'X', { fmt: fmtId, reps: f.reps, repSec: f.dur, rec: f.rec, hill: true,
+        dur: m.total, cooldown: m.cooldown, pace: { ref: pc.predicted['5k'] / 5 } });
+    }
+    var rp = Calc.repPace(pc.lt2, f.dur);
+    return session(date, 'T', { fmt: fmtId, reps: f.reps, repSec: f.dur, rec: f.rec,
+      thresholdMin: f.reps * f.dur / 60, dur: m.total, cooldown: m.cooldown,
+      pace: { fast: rp.fast, slow: rp.slow, mid: rp.mid } });
+  }
+  function racePaceSession(date, spec, raceKey, racePace) {
+    var repSec = racePace * spec.dist / 1000;
+    var m = qualityMinutes({ reps: spec.reps, rec: spec.rec }, repSec);
+    return session(date, 'RP', { reps: spec.reps, repDist: spec.dist, repSec: repSec, rec: spec.rec,
+      dur: m.total, cooldown: m.cooldown, effort: RACE_EFFORT[raceKey], pace: { mid: racePace } });
+  }
+
+  /* ---------- Build ---------- */
+  /** inp: { raceDate, startDate, raceKey, targetSec, runs, option, ppg, maxWeekly (min), avail[7], vdot } */
+  function build(inp) {
+    var D = toDate(inp.raceDate), S = toDate(inp.startDate);
+    var totalDays = daysBetween(S, D) + 1;
+    if (totalDays < 1) return { error: 'startAfterRace' };
+    var nBlocks = Math.ceil(totalDays / 7);
+    var key = templateKey(inp.runs, inp.option), tpl = TEMPLATES[key];
+    var arr = arrange(tpl.seq, inp.avail, inp.runs);
+    if (!arr.map) return { error: 'notEnoughDays', need: arr.need };
+
+    var pc = Calc.paces(inp.vdot);
+    var racePace = inp.targetSec / (Calc.DIST[inp.raceKey] / 1000);
+    var long = inp.raceKey === 'half' || inp.raceKey === 'marathon';
+    var nGeneral = Math.max(nBlocks - 3, 0);
+    var Lr = tpl.L || [60, 60];
+    var warnings = [];
+    if (arr.issues.length) warnings.push({ code: 'daysRules', rules: arr.issues });
+    if (inp.maxWeekly && inp.maxWeekly < tpl.range[0]) warnings.push({ code: 'maxBelowTemplate', min: tpl.range[0] });
+    if (nBlocks < 4) warnings.push({ code: 'shortPlan' });
+
+    // Which weekday holds the race-pace session: last quality session before the long run.
+    var rpDay = -1, lDay = -1;
+    for (var d = 0; d < 7; d++) if (arr.map[d] && arr.map[d][0] === 'L') lDay = d;
+    if (lDay >= 0) {
+      for (var b = 1; b < 7; b++) {
+        var dd = (lDay - b + 7) % 7;
+        if (arr.map[dd] && isQ(arr.map[dd][0])) { rpDay = dd; break; }
+      }
+    }
+
+    var weeks = [];
+    for (var k = nBlocks - 1; k >= 0; k--) {
+      var wStart = addDays(D, -7 * k - 6);
+      var phase = k === 0 ? 'race' : (k <= 2 ? 'specific' : 'general');
+      var gi = nBlocks - 1 - k;
+      var prog = phase === 'general' ? (nGeneral > 1 ? gi / (nGeneral - 1) : 1) : 1;
+      var reduced = phase === 'general' && inp.runs >= 5 && gi < Math.floor(nGeneral / 3);
+      var week = { index: nBlocks - k, k: k, phase: phase, start: iso(wStart), end: iso(addDays(D, -7 * k)),
+        firstDay: iso(wStart < S ? S : wStart), sessions: [] };
+
+      if (k === 0) {
+        buildRaceWeek(week, D, S, inp, pc, racePace);
+      } else {
+        var eDur = round5(45 + 15 * prog);
+        var lDur = round5(Lr[0] + (Lr[1] - Lr[0]) * prog);
+        if (long && k === 1) lDur = round5(Lr[1] * 2 / 3);
+        for (var o = 0; o < 7; o++) {
+          var date = addDays(wStart, o);
+          if (date < S) continue;
+          var item = arr.map[weekday(date)];
+          if (!item) continue;
+          var type = item[0], s;
+          if (phase === 'specific' && weekday(date) === rpDay) {
+            s = racePaceSession(date, RACE_PACE[inp.raceKey][k === 2 ? 0 : 1], inp.raceKey, racePace);
+          } else if (type === 'E' || type === 'L') {
+            s = easySession(date, type, type === 'E' ? eDur : lDur, pc);
+          } else {
+            var fmtId = item[1];
+            if (reduced && REDUCED[fmtId]) fmtId = REDUCED[fmtId];
+            if (long && k === 1 && daysBetween(date, D) <= 10 && type === 'T' && FORMATS[fmtId].reps * FORMATS[fmtId].dur > 1200) fmtId = '2x10';
+            s = thresholdSession(date, fmtId, pc);
+          }
+          week.sessions.push(s);
+        }
+        // The long run stays the longest session of the week.
+        var maxOther = 0, lSess = null;
+        week.sessions.forEach(function (x) { if (x.type === 'L') lSess = x; else maxOther = Math.max(maxOther, x.dur); });
+        if (lSess && lSess.dur < maxOther && !(long && k === 1)) setDur(lSess, ceil5(maxOther));
+        addPPG(week, inp, arr.map);
+      }
+      fitWeek(week, inp, pc, warnings);
+      weeks.push(week);
+    }
+    controlLoad(weeks, pc, warnings);
+    var plan = {
+      raceDate: inp.raceDate, startDate: inp.startDate, raceKey: inp.raceKey, targetSec: inp.targetSec,
+      runs: inp.runs, templateKey: key, moved: arr.moved, map: arr.map, paces: pc, racePace: racePace,
+      weeks: weeks, warnings: warnings
+    };
+    plan.loadStats = loadStats(plan);
+    return plan;
+  }
+
+  /* ---------- Training load control ---------- */
+  /* step: max load increase week to week · acwrMax: acute (this week) / chronic (previous 4 weeks)
+     share*: max part of running time spent in quality reps · taperMax: race week vs last full week */
+  var LOAD = { step: 0.10, acwrMax: 1.3, shareGeneral: 0.25, shareSpecific: 0.30, taperMax: 0.8 };
+  function isFull(w) { return w.firstDay === w.start; }
+  function workMin(s) { return (s.type === 'T' || s.type === 'X' || s.type === 'RP') ? s.reps * s.repSec / 60 : 0; }
+  function shareLimit(w) { return w.phase === 'specific' ? LOAD.shareSpecific : LOAD.shareGeneral; }
+  function recalc(w) {
+    w.total = w.sessions.reduce(function (a, s) { return a + s.dur; }, 0);
+    w.load = w.sessions.reduce(function (a, s) { return a + s.load; }, 0);
+    var run = w.sessions.filter(function (s) { return isRun(s.type) && s.type !== 'RACE'; });
+    w.runMin = run.reduce(function (a, s) { return a + s.dur; }, 0);
+    w.workMin = run.reduce(function (a, s) { return a + workMin(s); }, 0);
+  }
+  function shareAfter(w, minus) { return w.runMin - minus > 0 ? w.workMin / (w.runMin - minus) : 1; }
+  function maxOtherRun(w) {
+    var m = 0;
+    w.sessions.forEach(function (s) { if (isRun(s.type) && s.type !== 'L') m = Math.max(m, s.dur); });
+    return m;
+  }
+  function longestEasy(w) {
+    return w.sessions.filter(function (s) { return s.type === 'E' && s.dur > 30; }).sort(function (a, b) { return b.dur - a.dur; })[0];
+  }
+  /* Each step makes the week a little lighter, or returns false when it can't. */
+  var STEPS = {
+    // Shorter easy run, only while quality stays within its share of running time.
+    E: function (w) {
+      var e = longestEasy(w);
+      if (!e || shareAfter(w, 5) > shareLimit(w)) return false;
+      setDur(e, e.dur - 5); return true;
+    },
+    // Shorter long run, staying the longest session of the week.
+    L: function (w) {
+      var l = w.sessions.filter(function (s) { return s.type === 'L'; })[0];
+      if (!l || l.dur - 5 < Math.max(50, maxOtherRun(w)) || shareAfter(w, 5) > shareLimit(w)) return false;
+      setDur(l, l.dur - 5); return true;
+    },
+    // Lighter threshold or X-session format (one rep fewer, or the next lighter format).
+    // Picks the reduction that removes the least work, so the week changes as little as possible.
+    Q: function (w, pc) {
+      var best = -1, bestDrop = Infinity;
+      w.sessions.forEach(function (s, i) {
+        if ((s.type !== 'T' && s.type !== 'X') || !REDUCED[s.fmt]) return;
+        var f = FORMATS[REDUCED[s.fmt]], drop = workMin(s) - f.reps * f.dur / 60;
+        if (drop < bestDrop) { best = i; bestDrop = drop; }
+      });
+      if (best < 0) return false;
+      var old = w.sessions[best];
+      var n = thresholdSession(toDate(old.date), REDUCED[old.fmt], pc);
+      n.adapted = true;
+      w.sessions[best] = n; return true;
+    },
+    // One race-pace rep fewer (never below 2).
+    RP: function (w) {
+      var s = w.sessions.filter(function (x) { return x.type === 'RP' && x.reps > 2; })[0];
+      if (!s) return false;
+      s.reps -= 1;
+      var m = qualityMinutes({ reps: s.reps, rec: s.rec }, s.repSec);
+      s.cooldown = m.cooldown; s.adapted = true;
+      setDur(s, m.total); return true;
+    },
+    // Shorter race-pace reps (1 km less, never below 1 km).
+    RPd: function (w) {
+      var s = w.sessions.filter(function (x) { return x.type === 'RP' && x.repDist > 1000; })[0];
+      if (!s) return false;
+      s.repSec = s.repSec * (s.repDist - 1000) / s.repDist;
+      s.repDist -= 1000;
+      var m = qualityMinutes({ reps: s.reps, rec: s.rec }, s.repSec);
+      s.cooldown = m.cooldown; s.adapted = true;
+      setDur(s, m.total); return true;
+    },
+    // Last resort for the max weekly time: the long run may become shorter than another session.
+    L2: function (w) {
+      var l = w.sessions.filter(function (s) { return s.type === 'L' && s.dur > 50; })[0];
+      if (!l || shareAfter(w, 5) > shareLimit(w)) return false;
+      setDur(l, l.dur - 5); w.longTrimmed = true; return true;
+    },
+    Eany: function (w) {
+      var e = longestEasy(w);
+      if (!e) return false;
+      setDur(e, e.dur - 5); return true;
+    }
+  };
+  // Max weekly time: easy volume first. Load spikes: hard sessions first (keeps the intensity balance).
+  // Too much quality for the running time: lighter quality only.
+  var ORDER = { time: ['E', 'L', 'Q', 'L2', 'RP', 'RPd', 'Eany'], load: ['Q', 'E', 'L', 'RP', 'RPd', 'L2'], share: ['Q', 'RP', 'RPd'] };
+  function trimOnce(w, pc, mode) {
+    recalc(w);
+    var steps = ORDER[mode];
+    for (var i = 0; i < steps.length; i++) if (STEPS[steps[i]](w, pc)) { recalc(w); return true; }
+    return false;
+  }
+  /** Keep the load under control:
+   *  quality within its share of running time, each full week at most +10% on the previous one,
+   *  and at most 1.3 × the average of the previous 4 full weeks. */
+  function controlLoad(weeks, pc, warnings) {
+    var prev = null, hist = [];
+    weeks.forEach(function (w) {
+      recalc(w);
+      if (w.phase === 'race') return;
+      var guard = 100;
+      while (w.runMin && w.workMin / w.runMin > shareLimit(w) + 1e-9 && guard-- > 0 && trimOnce(w, pc, 'share')) { /* lighter quality */ }
+      if (!isFull(w)) return;
+      if (prev !== null) {
+        var cap = prev * (1 + LOAD.step);
+        if (hist.length >= 2) {
+          var last = hist.slice(-4);
+          cap = Math.min(cap, LOAD.acwrMax * last.reduce(function (a, x) { return a + x; }, 0) / last.length);
+        }
+        guard = 300;
+        while (w.load > cap && guard-- > 0 && trimOnce(w, pc, 'load')) { /* lighter */ }
+        if (w.load > cap) warnings.push({ code: 'loadSpike', week: w.index });
+        w.loadChange = w.load / prev - 1;
+      }
+      prev = w.load;
+      hist.push(w.load);
+    });
+    var race = weeks[weeks.length - 1];
+    if (prev && race && race.phase === 'race') {
+      // Without the race itself: shows the taper.
+      var day = race.sessions.filter(function (s) { return s.type === 'RACE'; })[0];
+      race.loadChange = (race.load - (day ? day.load : 0)) / prev - 1;
+    }
+  }
+  /** Load figures used by the checks and shown to the user. */
+  function loadStats(plan) {
+    var full = plan.weeks.filter(function (w) { return w.phase !== 'race' && isFull(w); });
+    var st = { maxStep: 0, maxAcwr: 0, maxShare: 0, shareOver: false, taper: null };
+    full.forEach(function (w, i) {
+      recalc(w);
+      if (i > 0) st.maxStep = Math.max(st.maxStep, w.load / full[i - 1].load - 1);
+      if (i >= 2) {
+        var prev = full.slice(Math.max(0, i - 4), i);
+        var chronic = prev.reduce(function (a, x) { return a + x.load; }, 0) / prev.length;
+        st.maxAcwr = Math.max(st.maxAcwr, w.load / chronic);
+      }
+      if (w.runMin) {
+        var sh = w.workMin / w.runMin;
+        st.maxShare = Math.max(st.maxShare, sh);
+        if (sh > shareLimit(w) + 1e-9) st.shareOver = true;
+      }
+    });
+    var race = plan.weeks[plan.weeks.length - 1];
+    if (race && race.phase === 'race' && full.length) {
+      var raceDay = race.sessions.filter(function (s) { return s.type === 'RACE'; })[0];
+      st.taper = (race.load - (raceDay ? raceDay.load : 0)) / full[full.length - 1].load;
+    }
+    return st;
+  }
+
+  function setDur(s, dur) { s.dur = dur; s.load = Math.round(dur * s.effort); }
+
+  function buildRaceWeek(week, D, S, inp, pc, racePace) {
+    var used = {};
+    used[0] = session(D, 'RACE', { dur: Math.round(inp.targetSec / 60), effort: inp.raceKey === '5k' || inp.raceKey === '10k' ? 10 : 9,
+      pace: { mid: racePace } });
+    function ok(off) {
+      var date = addDays(D, -off);
+      return off >= 1 && off <= 6 && !used[off] && date >= S && inp.avail[weekday(date)];
+    }
+    function place(off, make) {
+      var tries = [off, off + 1, off - 1];
+      for (var i = 0; i < tries.length; i++) if (ok(tries[i])) { used[tries[i]] = make(addDays(D, -tries[i])); return true; }
+      return false;
+    }
+    var placed = 0;
+    if (inp.runs >= 3 && place(4, function (dt) { return thresholdSession(dt, '2x8', pc); })) placed++;
+    if (inp.runs >= 5 && place(2, function (dt) { return thresholdSession(dt, '2x5', pc); })) placed++;
+    if (inp.runs >= 3 && place(1, function (dt) { return session(dt, 'SPR', { dur: 30, reps: 6, repSec: 15 }); })) placed++;
+    var easy = inp.runs - 1 - placed;
+    [6, 5, 3, 2, 4].forEach(function (off) {
+      if (easy > 0 && ok(off)) { used[off] = easySession(addDays(D, -off), 'E', 35, pc); easy--; }
+    });
+    for (var off = 6; off >= 0; off--) if (used[off]) week.sessions.push(used[off]);
+  }
+
+  function addPPG(week, inp, map) {
+    var n = inp.ppg || 0;
+    // A partial first week gets PPG in proportion to its days.
+    var days = daysBetween(toDate(week.firstDay), toDate(week.end)) + 1;
+    if (days < 7) n = Math.round(n * days / 7);
+    if (!n) return;
+    var taken = {};
+    week.sessions.forEach(function (s) { taken[s.date] = s; });
+    var free = [];
+    for (var o = 0; o < 7; o++) {
+      var date = addDays(toDate(week.start), o);
+      if (date < toDate(week.firstDay) || taken[iso(date)] || !inp.avail[weekday(date)]) continue;
+      var next = map[(weekday(date) + 1) % 7];
+      var score = next ? (isQ(next[0]) ? 2 : next[0] === 'L' ? 1 : 0) : 0;
+      free.push({ date: date, score: score });
+    }
+    free.sort(function (a, b) { return a.score - b.score || a.date - b.date; });
+    free.slice(0, n).forEach(function (f) { week.sessions.push(session(f.date, 'PPG', { dur: 30 })); });
+    var short = n - Math.min(n, free.length);
+    if (short && inp.ppgDouble) {
+      // Second session of the day: PPG after an easy run first, then the long run, never on a hard day.
+      var runDays = week.sessions.filter(function (s) { return isRun(s.type); }).map(function (s) {
+        var next = map[(s.wd + 1) % 7];
+        var score = (s.type === 'E' ? 0 : s.type === 'L' ? 1 : 5) + (next && isQ(next[0]) ? 2 : 0);
+        return { date: toDate(s.date), score: score };
+      }).filter(function (r) { return r.score < 5; });
+      runDays.sort(function (a, b) { return a.score - b.score || a.date - b.date; });
+      runDays.slice(0, short).forEach(function (r) { week.sessions.push(session(r.date, 'PPG', { dur: 30, afterRun: true })); });
+      short -= Math.min(short, runDays.length);
+    }
+    if (short) week.ppgShort = short;
+    week.sessions.sort(function (a, b) {
+      return a.date < b.date ? -1 : a.date > b.date ? 1 : (a.type === 'PPG') - (b.type === 'PPG');
+    });
+  }
+
+  /** Fit the week into the maximum weekly time: easy runs first, then the long run, then lighter quality. */
+  function fitWeek(week, inp, pc, warnings) {
+    if (!inp.maxWeekly || week.phase === 'race') return;
+    recalc(week);
+    var guard = 300;
+    while (week.total > inp.maxWeekly && guard-- > 0 && trimOnce(week, pc, 'time')) { /* shorter */ }
+    if (week.total > inp.maxWeekly) warnings.push({ code: 'overMax', week: week.index });
+  }
+
+  /* ---------- Quality checks on a built plan (B, B2, C) ---------- */
+  function check(plan, inp) {
+    var issues = [];
+    var byDate = {};
+    plan.weeks.forEach(function (w) { w.sessions.forEach(function (s) { if (isRun(s.type)) byDate[s.date] = { s: s, w: w }; }); });
+    var dates = Object.keys(byDate).sort();
+    dates.forEach(function (ds) {
+      var cur = byDate[ds], d = toDate(ds);
+      var n1 = byDate[iso(addDays(d, 1))], n2 = byDate[iso(addDays(d, 2))];
+      if (isQ(cur.s.type) && n1 && isQ(n1.s.type)) issues.push({ code: 'consecutiveQuality', date: ds });
+      if (cur.s.type === 'X' && ((n1 && isQ(n1.s.type)) || (n2 && isQ(n2.s.type)))) issues.push({ code: 'xRecovery', date: ds });
+      if (plan.runs === 3 && cur.w.phase !== 'race' && n1 && n1.w.phase !== 'race') issues.push({ code: 'noRestDay', date: ds });
+      if (cur.s.type === 'RP' && cur.w.phase !== 'specific') issues.push({ code: 'racePaceTooEarly', date: ds });
+      if (cur.s.type === 'T') {
+        if (cur.w.phase !== 'race' && (cur.s.thresholdMin < 15 || cur.s.thresholdMin > 30)) issues.push({ code: 'thresholdVolume', date: ds });
+        if (cur.s.pace.fast < plan.paces.lt2 * 0.99 - 0.5) issues.push({ code: 'tooFast', date: ds });
+      }
+      if ((cur.s.type === 'E' || cur.s.type === 'L') && cur.s.pace.fast < plan.paces.easyFast - 0.5) issues.push({ code: 'tooFast', date: ds });
+    });
+    plan.weeks.forEach(function (w) {
+      if (w.phase === 'race') return;
+      var runs = w.sessions.filter(function (s) { return isRun(s.type); });
+      var L = runs.filter(function (s) { return s.type === 'L'; })[0];
+      if (L && !w.longTrimmed && runs.some(function (s) { return s !== L && s.dur > L.dur; }) && !(w.k === 1 && (plan.raceKey === 'half' || plan.raceKey === 'marathon'))) issues.push({ code: 'longNotLongest', week: w.index });
+      if (inp && inp.maxWeekly && w.total > inp.maxWeekly) issues.push({ code: 'overMax', week: w.index });
+      var full = w.firstDay === w.start;
+      if (full && w.phase === 'general') {
+        var want = {}, got = {};
+        TEMPLATES[plan.templateKey].seq.forEach(function (x) { if (x) want[x[0]] = (want[x[0]] || 0) + 1; });
+        runs.forEach(function (s) { got[s.type] = (got[s.type] || 0) + 1; });
+        Object.keys(want).concat(Object.keys(got)).forEach(function (t) {
+          if ((want[t] || 0) !== (got[t] || 0)) issues.push({ code: 'typeCount', week: w.index, type: t });
+        });
+      }
+    });
+    // E. Training load under control
+    var st = loadStats(plan);
+    if (st.maxStep > LOAD.step + 1e-9) issues.push({ code: 'loadSpike' });
+    if (st.maxAcwr > LOAD.acwrMax) issues.push({ code: 'acwr' });
+    if (st.shareOver) issues.push({ code: 'qualityShare' });
+    if (st.taper !== null && st.taper > LOAD.taperMax) issues.push({ code: 'taper' });
+    var seen = {};
+    return issues.filter(function (i) { var key = i.code + (i.week || ''); if (seen[key]) return false; seen[key] = 1; return true; });
+  }
+
+  return {
+    FORMATS: FORMATS, TEMPLATES: TEMPLATES, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
+    templateKey: templateKey, prep: prep, arrange: arrange, patternIssues: patternIssues,
+    build: build, check: check, isQ: isQ, isRun: isRun,
+    toDate: toDate, iso: iso, addDays: addDays, weekday: weekday, daysBetween: daysBetween
+  };
+})();

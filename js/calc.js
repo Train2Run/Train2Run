@@ -1,0 +1,231 @@
+/* Train2Run — calculations: VDOT, paces, heart rates, success probability.
+   Rules: PRD.md › "Pace and heart rate calculator rules" and "Race success probability rules". */
+var Calc = (function () {
+  'use strict';
+
+  var DIST = { '5k': 5000, '10k': 10000, half: 21097.5, marathon: 42195 };
+  var RESULT_KEYS = ['5k', '10k', 'half', 'marathon'];
+
+  /* ---------- VDOT (Daniels & Gilbert) ---------- */
+  function vo2(v) { return -4.60 + 0.182258 * v + 0.000104 * v * v; }            // v in m/min
+  function pctMax(t) {                                                              // t in min
+    return 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t);
+  }
+  function vdot(distM, timeMin) { return vo2(distM / timeMin) / pctMax(timeMin); }
+  function speedForVO2(x) {
+    var a = 0.000104, b = 0.182258, c = -4.60 - x;
+    return (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
+  }
+  /** Pace (seconds per km) at a fraction of VDOT. */
+  function paceAt(vd, frac) { return 60000 / speedForVO2(vd * frac); }
+
+  /** Predicted time (seconds) on a distance for a given VDOT. */
+  function predictSec(distM, vd) {
+    var lo = 1, hi = 3000;
+    for (var i = 0; i < 80; i++) {
+      var m = (lo + hi) / 2;
+      if (vdot(distM, m) > vd) lo = m; else hi = m;
+    }
+    return (lo + hi) / 2 * 60;
+  }
+
+  /* ---------- Sub-threshold rep bands and recoveries ---------- */
+  var BANDS = [
+    { id: 'b1', maxSec: 60, lo: -1, hi: 1 },
+    { id: 'b2', maxSec: 180, lo: 1, hi: 3 },
+    { id: 'b3', maxSec: 300, lo: 3, hi: 6 },
+    { id: 'b4', maxSec: Infinity, lo: 6, hi: 9 }
+  ];
+  function bandFor(durSec) {
+    for (var i = 0; i < BANDS.length; i++) if (durSec <= BANDS[i].maxSec) return BANDS[i];
+    return BANDS[BANDS.length - 1];
+  }
+  /** Rep pace range from threshold pace T (s/km) and rep length. mid is rounded to 5 s. */
+  function repPace(T, durSec) {
+    var b = bandFor(durSec);
+    var fast = T * (1 + b.lo / 100), slow = T * (1 + b.hi / 100);
+    return { fast: fast, slow: slow, mid: Math.round((fast + slow) / 2 / 5) * 5, band: b.id };
+  }
+  var RECOVERIES = [[45, 15], [180, 60], [360, 90], [600, 120]];
+  /** Recovery (s) for a sub-threshold rep, from the nearest reference format (ties -> longer). */
+  function recoveryFor(durSec) {
+    var best = RECOVERIES[0];
+    RECOVERIES.forEach(function (r) {
+      if (Math.abs(r[0] - durSec) <= Math.abs(best[0] - durSec)) best = r;
+    });
+    return best[1];
+  }
+
+  /* ---------- Parsing and formatting ---------- */
+  function parseTime(str, distKey) {
+    if (str === null || str === undefined) return null;
+    str = String(str).trim().replace(/[hH]/g, ':').replace(/['’′]/g, ':').replace(/["”″]/g, '');
+    if (!str) return null;
+    var p = str.split(':').filter(function (s) { return s !== ''; }).map(Number);
+    if (!p.length || p.some(function (n) { return isNaN(n) || n < 0; })) return null;
+    var long = distKey === 'half' || distKey === 'marathon';
+    var s;
+    if (p.length === 3) s = p[0] * 3600 + p[1] * 60 + p[2];
+    else if (p.length === 2) s = (long && p[0] < 7) ? p[0] * 3600 + p[1] * 60 : p[0] * 60 + p[1];
+    else s = (long && p[0] < 7) ? p[0] * 3600 : p[0] * 60;
+    return s > 0 ? s : null;
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function fmtPace(sec) {
+    if (!isFinite(sec)) return '—';
+    var r = Math.round(sec);
+    return Math.floor(r / 60) + "'" + pad(r % 60);
+  }
+  function fmtTime(sec) {
+    if (!isFinite(sec)) return '—';
+    var r = Math.round(sec), h = Math.floor(r / 3600), m = Math.floor((r % 3600) / 60), s = r % 60;
+    return h ? h + ':' + pad(m) + ':' + pad(s) : m + ':' + pad(s);
+  }
+  function fmtMinutes(min) {
+    min = Math.round(min);
+    if (min < 60) return min + ' min';
+    return Math.floor(min / 60) + ' h ' + pad(min % 60);
+  }
+
+  /* ---------- Which result to use ---------- */
+  /** profile: { t5k, t10k, thalf, tmarathon, d5k…dmarathon (D+ in m), halfCooper (m), cooper (m) }
+   *  A hilly race counts as a longer flat race: 100 m D+ = +1 km of effort. */
+  function results(profile) {
+    var out = [];
+    RESULT_KEYS.forEach(function (k) {
+      var s = parseTime(profile['t' + k], k);
+      var dplus = Math.max(0, parseFloat(profile['d' + k]) || 0);
+      if (s) out.push({ key: k, dist: DIST[k], dplus: dplus, sec: s, vdot: vdot(DIST[k] + dplus * 10, s / 60) });
+    });
+    var hc = parseFloat(profile.halfCooper), c = parseFloat(profile.cooper);
+    if (hc > 0) out.push({ key: 'halfCooper', dist: hc, sec: 360, vdot: vdot(hc, 6) });
+    if (c > 0) out.push({ key: 'cooper', dist: c, sec: 720, vdot: vdot(c, 12) });
+    return out.filter(function (r) { return isFinite(r.vdot) && r.vdot > 10 && r.vdot < 95; });
+  }
+  /** The result closest in distance to the target race. */
+  function bestResult(profile, raceKey) {
+    var all = results(profile);
+    if (!all.length) return null;
+    var target = DIST[raceKey] || 10000, best = all[0];
+    all.forEach(function (r) { if (Math.abs(r.dist - target) < Math.abs(best.dist - target)) best = r; });
+    return { used: best, all: all };
+  }
+
+  /* ---------- Paces ---------- */
+  function paces(vd) {
+    var T = paceAt(vd, 0.88);
+    var reps = BANDS.map(function (b) {
+      var rp = repPace(T, b.id === 'b1' ? 50 : b.id === 'b2' ? 120 : b.id === 'b3' ? 240 : 600);
+      return { band: b.id, fast: rp.fast, slow: rp.slow, mid: rp.mid };
+    });
+    var predicted = {};
+    RESULT_KEYS.forEach(function (k) { predicted[k] = predictSec(DIST[k], vd); });
+    return {
+      vdot: vd,
+      lt2: T,
+      lt1: paceAt(vd, 0.80),
+      easyFast: paceAt(vd, 0.70),
+      easySlow: paceAt(vd, 0.62),
+      reps: reps,
+      predicted: predicted
+    };
+  }
+
+  /* ---------- Heart rates ---------- */
+  function heartRates(profile) {
+    var age = parseFloat(profile.age);
+    var est = age > 0 ? Math.round(208 - 0.7 * age) : null;
+    var maxIn = parseFloat(profile.hrMax), l1In = parseFloat(profile.hrLT1), l2In = parseFloat(profile.hrLT2);
+    var max = maxIn > 0 ? Math.round(maxIn) : est;
+    if (!max) return null;
+    var res = {
+      max: max, maxEst: !(maxIn > 0),
+      lt1: l1In > 0 ? Math.round(l1In) : Math.round(0.80 * max), lt1Est: !(l1In > 0),
+      lt2: l2In > 0 ? Math.round(l2In) : Math.round(0.89 * max), lt2Est: !(l2In > 0),
+      warning: false
+    };
+    if (!(res.lt1 < res.lt2 && res.lt2 < res.max)) {
+      res.warning = true;
+      res.lt1 = Math.round(0.80 * max); res.lt1Est = true;
+      res.lt2 = Math.round(0.89 * max); res.lt2Est = true;
+    }
+    var easyLo = Math.round(0.70 * max), easyHi = Math.min(Math.round(0.75 * max), res.lt1 - 1);
+    res.zones = {
+      easy: [easyLo, easyHi],
+      steady: [easyHi + 1, res.lt1],
+      sub: [res.lt1 + 1, res.lt2],
+      x: [res.lt2 + 1, max]
+    };
+    return res;
+  }
+
+  /* ---------- Success probability ---------- */
+  /* Calibration: see reports/Calibrage gains entraînement coureurs.md
+     Gain of VDOT (%) = cap × (1 − e^(−weeks/tau)) × runs factor: fast early gains, then a plateau.
+     Caps from VO2max / race-time studies by training status (Weston 2014, Milanović 2015, Muñoz 2014);
+     tau and the runs factor are judgement calls (reference = 4 runs, the typical amateur runs 3–4 times a week). */
+  var GAIN = {
+    beginner: { cap: 12, tau: 10 },
+    intermediate: { cap: 6, tau: 8 },
+    advanced: { cap: 3, tau: 6 }
+  };
+  var RUN_FACTOR = { 2: 0.65, 3: 0.85, 4: 1.0, 5: 1.1, 6: 1.15, 7: 1.2 };
+  /* Race-day spread (SD, % of time) by distance, for a typical amateur (Hopkins & Hewson 2001, Machado 2015,
+     Vickers & Vertosick 2016), × level: race-to-race variability is larger for less experienced runners. */
+  var SPREAD = { '5k': 0.025, '10k': 0.03, half: 0.035, marathon: 0.05 };
+  var SPREAD_LEVEL = { beginner: 1.3, intermediate: 1.0, advanced: 0.7 };
+  /* Marathon predicted from 10 km or shorter is optimistic (Riegel ≈ 10 min too fast in median): +3 %. */
+  var MARATHON_BIAS = 0.03;
+  var SHORT_REF = { '5k': 1, '10k': 1, halfCooper: 1, cooper: 1 };
+  var Z75 = 0.6744897501960817;
+
+  function erf(x) {
+    var s = x < 0 ? -1 : 1; x = Math.abs(x);
+    var t = 1 / (1 + 0.3275911 * x);
+    var y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+    return s * y;
+  }
+  function phi(z) { return 0.5 * (1 + erf(z / Math.SQRT2)); }
+
+  function gainPct(level, weeks, runs) {
+    if (!(weeks > 0)) return 0;
+    var g = GAIN[level] || GAIN.intermediate;
+    return g.cap * (1 - Math.exp(-weeks / g.tau)) * (RUN_FACTOR[runs] || 1);
+  }
+  function spreadFor(raceKey, level) {
+    return (SPREAD[raceKey] || 0.03) * (SPREAD_LEVEL[level] || 1);
+  }
+  var TIERS = [95, 75, 50, 25, 10, 0];
+  function tierFor(pct) {
+    for (var i = 0; i < TIERS.length; i++) if (pct >= TIERS[i]) return i;
+    return TIERS.length - 1;
+  }
+  /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, level, refKey (result used for the VDOT) } */
+  function success(inp) {
+    var effortDist = DIST[inp.raceKey] + (parseFloat(inp.dplus) || 0) * 10; // 100 m D+ = +1 km
+    var bias = inp.raceKey === 'marathon' && SHORT_REF[inp.refKey] ? MARATHON_BIAS : 0;
+    var today = predictSec(effortDist, inp.vdot) * (1 + bias);
+    var gain = gainPct(inp.level, inp.weeks, inp.runs);
+    var projected = predictSec(effortDist, inp.vdot * (1 + gain / 100)) * (1 + bias);
+    var sd = spreadFor(inp.raceKey, inp.level);
+    var gap = (inp.targetSec - projected) / projected;
+    var p = phi(gap / sd);
+    var pct = Math.max(0, Math.min(100, Math.round(p * 100)));
+    return {
+      today: today, gain: gain, projected: projected, probability: p, pct: pct,
+      tier: tierFor(pct), sd: sd, bias: bias,
+      safe: projected * (1 + sd * Z75),
+      dream: projected
+    };
+  }
+
+  return {
+    DIST: DIST, RESULT_KEYS: RESULT_KEYS, BANDS: BANDS,
+    vo2: vo2, pctMax: pctMax, vdot: vdot, paceAt: paceAt, predictSec: predictSec,
+    bandFor: bandFor, repPace: repPace, recoveryFor: recoveryFor,
+    parseTime: parseTime, fmtPace: fmtPace, fmtTime: fmtTime, fmtMinutes: fmtMinutes, pad: pad,
+    results: results, bestResult: bestResult, paces: paces, heartRates: heartRates,
+    gainPct: gainPct, spreadFor: spreadFor, success: success, tierFor: tierFor, phi: phi,
+    GAIN: GAIN, RUN_FACTOR: RUN_FACTOR, MARATHON_BIAS: MARATHON_BIAS
+  };
+})();
