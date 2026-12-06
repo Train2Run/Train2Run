@@ -262,6 +262,24 @@ var Plan = (function () {
     }
     return { key: key, tpl: tpl, rot: rot, rotIndex: rotIndex, arr: arr, rpDay: rpDay, runs: c.runs, avail: c.avail, Lr: tpl.L || [60, 60] };
   }
+  /** The week pattern for these settings, without building the plan (form preview, F19):
+   *  { map, issues, index, count, hilly, ppg: { weekday: 'own' | 'after' } } or { error, need }. */
+  function weekPreview(c) {
+    var s = setup({ runs: c.runs, option: c.option, avail: c.avail, rotation: c.rotation });
+    if (s.error) return { error: s.error, need: s.need };
+    // PPG placed as in a full general week (free days first, away from hard days)
+    var mon = toDate('2024-01-01'); // a Monday
+    var week = { start: iso(mon), firstDay: iso(mon), end: iso(addDays(mon, 6)), sessions: [] };
+    for (var d = 0; d < 7; d++) {
+      var it = s.arr.map[d];
+      if (it) week.sessions.push(session(addDays(mon, d), it[0], { dur: 30, effort: 1 }));
+    }
+    addPPG(week, { ppg: c.ppg, ppgDouble: c.ppgDouble, avail: c.avail, runs: c.runs }, s.arr.map);
+    var ppg = {};
+    week.sessions.forEach(function (x) { if (x.type === 'PPG') ppg[x.wd] = x.afterRun ? 'after' : 'own'; });
+    return { map: s.arr.map, issues: s.arr.issues, index: s.rotIndex, count: s.rot.list.length,
+      hilly: isHilly(c.dplus, c.raceKey), ppg: ppg, ppgShort: week.ppgShort || 0 };
+  }
   /** Monday after a test day: new paces start with the next week (F23). */
   function weekAfter(ds) { var d = toDate(ds); return iso(addDays(d, 7 - weekday(d))); }
 
@@ -325,7 +343,11 @@ var Plan = (function () {
       var reduced = phase === 'general' && cs.runs >= 5 && gi < Math.floor(nGeneral / 3);
       var week = { index: nBlocks - k, k: k, phase: phase, start: iso(wStart), end: iso(addDays(D, -7 * k)),
         firstDay: iso(wStart < S ? S : wStart), sessions: [], runs: cs.runs, tpl: cs.key, lt2: pc.lt2, easyFast: pc.easyFast };
-      if (prevCs && cs !== prevCs) week.levelUp = cs.runs;
+      // A new week setup: one more run (F20), or the same runs on another rotation (changed from the next Monday)
+      if (prevCs && cs !== prevCs) {
+        if (cs.runs !== prevCs.runs) week.levelUp = cs.runs;
+        else if (cs.key !== prevCs.key || cs.rotIndex !== prevCs.rotIndex || JSON.stringify(cs.arr.map) !== JSON.stringify(prevCs.arr.map)) week.newRotation = true;
+      }
       if (prevPc && pc !== prevPc) week.newPaces = Math.round(pc.vdot * 10) / 10;
       prevCs = cs; prevPc = pc;
       pcOf[week.index] = pc;
@@ -718,7 +740,7 @@ var Plan = (function () {
   return {
     MODEL: MODEL,
     FORMATS: FORMATS, TEMPLATES: TEMPLATES, effortFor: effortFor, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
-    templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues, weekAfter: weekAfter,
+    templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues, weekAfter: weekAfter, weekPreview: weekPreview,
     isHilly: isHilly, hillFormat: hillFormat, HILLY_PER_KM: HILLY_PER_KM,
     build: build, check: check, isQ: isQ, isRun: isRun,
     toDate: toDate, iso: iso, addDays: addDays, weekday: weekday, daysBetween: daysBetween

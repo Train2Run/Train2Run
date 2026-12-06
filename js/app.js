@@ -18,7 +18,7 @@
     planView: 'list',  // Plan tab: 'list' (weeks) or 'month' (calendar)
     // V3: what happened during the plan. Answers to the level-up checks (F20, by check id), "one more run"
     // changes with the week setup used before them, re-tests (F23) and accepted advice (F21).
-    journal: { checks: {}, levelUps: [], retests: [], adjust: [], moves: {}, times: {} },
+    journal: { checks: {}, levelUps: [], retests: [], adjust: [], rotChanges: [], moves: {}, times: {} },
     // V4 (next run): usual start time, outfit city (never the device location) and "I feel the cold".
     // Per session, the journal keeps its own time (times, by Track.sid) and its moved day (moves, by Track.sid).
     next: { time: '07:00', city: null, cold: false }
@@ -76,13 +76,17 @@
   }
   function withJournal(j) {
     var d = merge(clone(DEFAULT.journal), isObj(j) ? j : {});
-    ['levelUps', 'retests', 'adjust'].forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; });
+    ['levelUps', 'retests', 'adjust', 'rotChanges'].forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; });
     ['checks', 'moves', 'times'].forEach(function (k) { if (!isObj(d[k])) d[k] = {}; });
     return d;
   }
   /** Journal parts that change the plan (F20, F21, F23); null when there are none, so older plans keep their key. */
   function journalKey(j) {
-    return j.levelUps.length || j.retests.length || j.adjust.length ? { l: j.levelUps, r: j.retests, a: j.adjust } : null;
+    var rc = j.rotChanges && j.rotChanges.length;
+    if (!(j.levelUps.length || j.retests.length || j.adjust.length || rc)) return null;
+    var k = { l: j.levelUps, r: j.retests, a: j.adjust };
+    if (rc) k.rc = j.rotChanges; // only when present, so older plans keep their key
+    return k;
   }
   function entryKey(race, profile, prefs, plan, journal) {
     // Check-in answers are kept in step like the RPE feedback, so they are not part of the key.
@@ -190,6 +194,7 @@
     renderPrep();
     renderRaces();
     renderFolds();
+    renderRotPreview();
   }
   function renderPPGNote() {
     var short = ppgShortage(), el = $('#ppgNote');
@@ -398,10 +403,12 @@
     $('#setupForm').hidden = f;
     $('#buildBtn').textContent = t(state.plan ? 'updatePlan' : 'build');
     $('#cancelEdit').hidden = !(state.plan && editing);
+    $('#saveAsNew').hidden = !(state.plan && editing);
     $('#clearBtn').hidden = !!state.plan; // with a plan: "New plan" in the ⋯ menu
     renderFollow();
     renderSaved();
     renderWizard();
+    if (!f) renderRotPreview(); // its "from next Monday" note depends on the edit in progress
   }
   function startEdit() {
     editSnap = clone({ race: state.race, profile: state.profile, prefs: state.prefs });
@@ -414,6 +421,7 @@
     if (editSnap) { state.race = editSnap.race; state.profile = editSnap.profile; state.prefs = editSnap.prefs; }
     editSnap = null;
     editing = false;
+    asNew = false;
     state.errors = [];
     state.daysAsk = false;
     save();
@@ -452,7 +460,10 @@
     if (!state.errors.length) {
       // The default start ("next Monday") is fixed into the plan, so a later rebuild keeps the same start.
       if (!state.race.prepMode) { state.race.startDate = defaultStart(); state.race.weeks = ''; state.race.prepMode = 'start'; }
+      var rcBefore = state.journal.rotChanges.slice();
+      if (editSnap) noteRotChange(editSnap.prefs); // another rotation on a started plan: from next Monday
       var plan = makePlan();
+      if (plan.error) state.journal.rotChanges = rcBefore;
       if (plan.error === 'notEnoughDays') state.errors.push(['errDays', { n: plan.need }]);
       else if (plan.error) state.errors.push(['errStartAfterRace']);
       else {
@@ -465,7 +476,12 @@
     if (state.errors.length) editing = true; // show the form, where the errors are
     else {
       editing = false; editSnap = null;
-      if (edited) autoStore(true); // "Edit my plan": the same entry of "My plans" follows the new inputs
+      if (asNew) {
+        // "Save as a new plan": the plan edited stays as it was in "My plans", this one gets its own entry
+        asNew = false;
+        state.currentId = null;
+        autoStore(false);
+      } else if (edited) autoStore(true); // "Edit my plan": the same entry of "My plans" follows the new inputs
     }
     save();
     renderErrors();
@@ -480,8 +496,41 @@
     }
     else if (state.errors.length && !wasEditing) $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
+  /* ---------- F19: another rotation on a plan already started applies from the next Monday ---------- */
+  function rotFrom() { return Plan.weekAfter(todayIso()); }
+  function sameWeekSetup(a, b) {
+    return a.runs === b.runs && a.option === b.option && JSON.stringify(a.days) === JSON.stringify(b.days) && (+a.rotation || 0) === (+b.rotation || 0);
+  }
+  /** Only the rotation changed (same runs, option and days) on a plan that has started: true if it waits for next Monday. */
+  function rotLater(old) {
+    if (!state.plan || !old) return false;
+    var p = state.prefs, F = rotFrom();
+    return old.runs === p.runs && old.option === p.option && JSON.stringify(old.days) === JSON.stringify(p.days) &&
+      (+old.rotation || 0) !== (+p.rotation || 0) && F > state.plan.startDate && F <= state.plan.raceDate;
+  }
+  /** Keeps the weeks up to this Sunday on the rotation they had (journal, like "one more run"). */
+  function noteRotChange(old) {
+    if (!rotLater(old)) return;
+    var F = rotFrom(), list = state.journal.rotChanges;
+    var ex = list.filter(function (x) { return x.from === F; })[0];
+    // Changed twice the same week: the weeks before still keep the setup from before the first change
+    var prev = ex ? ex.prev : { runs: old.runs, option: old.option, days: old.days.slice(), rotation: +old.rotation || 0 };
+    state.journal.rotChanges = list.filter(function (x) { return x.from !== F; });
+    if (!sameWeekSetup(prev, state.prefs)) state.journal.rotChanges.push({ from: F, prev: prev });
+  }
+  var asNew = false; // the build in progress comes from "Save as a new plan"
+  /** A second plan for the same race is told apart by its name: "Semi de Paris (2)". */
+  function copyName(race) {
+    var base = (race.name || '').trim() || entryName({ race: race });
+    var names = state.saved.map(function (e) { return entryName(e).toLowerCase(); });
+    if (names.indexOf(base.toLowerCase()) < 0) return race.name;
+    base = base.replace(/\s*\(\d+\)$/, '');
+    for (var n = 2; names.indexOf((base + ' (' + n + ')').toLowerCase()) >= 0; n++) { /* next free number */ }
+    return base + ' (' + n + ')';
+  }
   /** Rebuild after a change made in the result panel (V3 actions): stay on the same tab. */
   function rebuild() {
+    asNew = false;
     var keep = state.tab, y = $('#result').scrollTop;
     build();
     renderProb();
@@ -496,7 +545,8 @@
       doubles: state.profile.level === 'advanced' ? +state.prefs.doubles || 0 : 0,
       rotation: +state.prefs.rotation || 0,
       dplus: state.race.dplus,
-      levelUps: state.journal.levelUps.map(function (u) {
+      // F20 "one more run" and rotation changes: the weeks before `from` keep the week setup they had
+      levelUps: state.journal.levelUps.concat(state.journal.rotChanges).map(function (u) {
         return { from: u.from, prev: { runs: u.prev.runs, option: u.prev.option, avail: u.prev.days, rotation: u.prev.rotation } };
       }),
       retests: state.journal.retests.map(function (r) { return { date: r.date, vdot: r.vdot }; }),
@@ -541,14 +591,18 @@
     e.journal = clone(state.journal);
     e.savedAt = Date.now(); e.key = snapshotKey();
   }
-  /** Every plan is kept in "My plans" by itself (no Save button): one entry per goal (name, date, distance).
+  /** Every plan is kept in "My plans" by itself (no Save button). The plan on screen keeps its own entry;
+   *  a new plan — even for the same race — gets a new one, so several plans can be kept side by side.
    *  sameEntry: the open plan was just edited, so its entry follows it even if the goal changed. */
   function autoStore(sameEntry) {
     if (!state.plan || editing) return;
     var g = goalOf(state.race), e = currentEntry();
     if (e && !sameEntry && goalOf(e.race) !== g) e = null;
-    if (!e) e = state.saved.filter(function (x) { return goalOf(x.race) === g; })[0] || null;
-    if (!e) { e = { id: 'p' + Date.now().toString(36) }; state.saved.unshift(e); }
+    if (!e) {
+      state.race.name = copyName(state.race); // same name as another plan: "Semi de Paris (2)"
+      e = { id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) };
+      state.saved.unshift(e);
+    }
     state.currentId = e.id;
     if (e.key === snapshotKey() && goalOf(e.race) === g) syncEntry(); // same plan: feedback, check-ins, moves, times
     else storeEntry(e);
@@ -593,10 +647,13 @@
   }
   function plansModal() {
     showModal('<h3 id="modalTitle">' + esc(t('myPlans')) + '</h3>' + (state.saved.length ? plansListHtml() : '<p class="muted">' + esc(t('noPlans')) + '</p>') +
-      '<div class="modal-actions"><button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>', function (e) {
+      '<p class="muted small">' + esc(t('plansHint')) + '</p>' +
+      '<div class="modal-actions"><button type="button" class="btn-primary" data-new-plan>' + esc(t('plansNew')) + '</button>' +
+      '<button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>', function (e) {
       var o = e.target.closest('[data-open-plan]'), d = e.target.closest('[data-del-plan]');
       if (o) { closeModal(); openPlan(o.getAttribute('data-open-plan')); }
       else if (d) { closeModal(); deletePlan(d.getAttribute('data-del-plan')); }
+      else if (e.target.closest('[data-new-plan]')) { closeModal(); newPlan(); }
     });
   }
   function plansListHtml() {
@@ -605,6 +662,7 @@
       var cur = e.id === state.currentId;
       return '<li class="' + (cur ? 'cur' : '') + '"><div class="p-main"><b>' + esc(entryName(e)) + '</b>' + (cur ? ' <span class="pill">' + esc(t('currentPlan')) + '</span>' : '') +
         '<span class="muted">' + esc(t('d' + r.distance)) + (ts ? ' · ' + Calc.fmtTime(ts) : '') + (r.date ? ' · ' + esc(fmtDate(r.date)) : '') +
+        (e.prefs && e.prefs.runs ? ' · ' + esc(t('plansRuns', { n: e.prefs.runs })) : '') +
         ' · ' + esc(t('savedOn', { d: fmtDate(Plan.iso(new Date(e.savedAt))) })) + '</span></div>' +
         // The plan on screen is saved by itself: it can't be deleted here (leave it with "New plan" first)
         '<div class="p-act">' + (cur && state.plan ? '' : '<button type="button" class="link" data-open-plan="' + esc(e.id) + '">' + esc(t('openPlan')) + '</button>' +
@@ -1503,7 +1561,7 @@
       esc(t('planSummary', { weeks: plan.weeks.length, start: fmtDate(plan.startDate), race: fmtDate(plan.raceDate) })) +
       '</span><span class="muted">' + esc(t('totalTime', { t: Calc.fmtMinutes(total) })) + '</span></div>';
 
-    h += rotationHtml(plan);
+    h += weekLineHtml(plan);
     var warns = []; // (sessions moved onto the runner's days: no banner, the plan just shows them there)
     plan.warnings.forEach(function (w) {
       if (w.code === 'daysRules') warns.push(t('w_daysRules', { rules: w.rules.map(function (r) { return t('rule_' + r); }).join(', ') }));
@@ -1530,30 +1588,63 @@
     return ' data-keep="' + esc(key) + '"' + (o ? ' open' : '');
   }
 
-  /** Week pattern of the general phase + "Another rotation" (all offered weeks respect the method's spacing rules). */
-  function rotationHtml(plan) {
-    if (!plan.map || !plan.rotation) return '';
-    var r = plan.rotation, cells = '';
-    // PPG as placed in a full week of the general phase (it moves with the rotation: free days first, away from hard days).
-    var full = plan.weeks.filter(function (w) { return w.phase !== 'race' && w.firstDay === w.start; });
-    var ref = full.filter(function (w) { return w.phase === 'general'; })[0] || full[0], ppg = {};
-    if (ref) ref.sessions.forEach(function (s) { if (s.type === 'PPG') ppg[s.wd] = s; });
+  /** Mon–Sun grid of a week pattern. map: Plan map; ppg: { weekday: truthy } (on a run day = "+ PPG" after it). */
+  function weekGridHtml(map, ppg, hilly) {
+    var cells = '';
     for (var d = 0; d < 7; d++) {
-      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[Plan.hillFormat(x[1], plan.hilly)] : null, p = ppg[d];
+      var x = map[d], f = x && x[1] ? Plan.FORMATS[Plan.hillFormat(x[1], hilly)] : null, p = ppg[d];
       var main = x || p ? (x ? x[0] : 'PPG') : 'rest';
       cells += '<div class="wk-d"><span class="wk-n">' + esc(t('wd' + d)) + '</span><span class="tag tag-' + main + '">' +
         esc(t(main === 'rest' ? 'n_rest' : 'n_' + main)) + '</span>' + (f ? '<small>' + esc(f.reps + ' × ' + fmtLen(f.dur)) + '</small>' : '') +
         (x && p ? '<span class="tag tag-PPG" title="' + esc(t('afterRun')) + '">+ ' + esc(t('n_PPG')) + '</span>' : '') + '</div>';
     }
-    var nav = r.count > 1
-      ? '<div class="rot-nav"><button type="button" class="btn-outline small" data-rotate="prev" aria-label="' + esc(t('rotPrev')) + '">‹</button>' +
-        '<button type="button" class="btn-primary small" data-rotate="next">' + esc(t('rotNext')) + ' ›</button>' +
-        '<span class="muted small">' + esc(t(r.index ? 'rotCount' : 'rotAdvised', { i: r.index + 1, n: r.count })) + '</span>' +
-        (r.index ? '<button type="button" class="link small" data-rotate="first">' + esc(t('rotBack')) + '</button>' : '') + '</div>'
+    return '<div class="wk">' + cells + '</div>';
+  }
+  /** F19 in the form (step 3): the week these settings give, live, with "Another rotation" (applied by "Build / Update my plan"). */
+  var rotCount = 1;
+  function renderRotPreview() {
+    var el = $('#rotPreview'), p = state.prefs;
+    if (!el) return;
+    if (!p.days.some(Boolean)) { el.hidden = true; el.innerHTML = ''; return; }
+    el.hidden = false;
+    var v = Plan.weekPreview({ runs: p.runs, option: p.option, avail: p.days, rotation: +p.rotation || 0, ppg: p.ppg,
+      ppgDouble: p.ppgMode === 'double', dplus: state.race.dplus, raceKey: state.race.distance });
+    var h = '<div class="rot-head"><strong>' + esc(t('rotTitle')) + '</strong></div>';
+    if (v.error) { rotCount = 1; el.innerHTML = h + '<p class="muted small">' + esc(t('errDays', { n: v.need || p.runs })) + '</p>'; return; }
+    rotCount = v.count;
+    h += weekGridHtml(v.map, v.ppg, v.hilly);
+    h += v.count > 1
+      ? '<div class="rot-nav"><button type="button" class="btn-outline small" data-rot="prev" aria-label="' + esc(t('rotPrev')) + '">‹</button>' +
+        '<button type="button" class="btn-primary small" data-rot="next">' + esc(t('rotNext')) + ' ›</button>' +
+        '<span class="muted small">' + esc(t(v.index ? 'rotCount' : 'rotAdvised', { i: v.index + 1, n: v.count })) + '</span>' +
+        (v.index ? '<button type="button" class="link small" data-rot="first">' + esc(t('rotBack')) + '</button>' : '') + '</div>'
       : '<p class="muted small">' + esc(t('rotNone')) + '</p>';
-    return '<div class="rot"><div class="rot-head"><strong>' + esc(t('rotTitle')) + '</strong></div><div class="wk">' + cells + '</div>' + nav +
-      '<details class="rot-why"' + keepOpen('rotWhy', false) + '><summary>' + esc(t('rotWhy')) + '</summary>' +
-      '<p class="muted small rot-hint">' + esc(t('rotHint')) + (Object.keys(ppg).length ? ' ' + esc(t('rotPpg')) : '') + '</p></details></div>';
+    if (v.issues && v.issues.length) h += '<div class="box warn">' + esc(t('w_daysRules', { rules: v.issues.map(function (r) { return t('rule_' + r); }).join(', ') })) + '</div>';
+    if (editing && editSnap && rotLater(editSnap.prefs)) h += '<p class="rot-later">' + esc(t('rotLater', { d: longDay(rotFrom()) })) + '</p>';
+    h += '<details class="rot-why"><summary>' + esc(t('rotWhy')) + '</summary><p class="muted small rot-hint">' + esc(t('rotHint')) +
+      (Object.keys(v.ppg).length ? ' ' + esc(t('rotPpg')) : '') + '</p></details>';
+    var open = el.querySelector('.rot-why[open]');
+    el.innerHTML = h;
+    if (open) el.querySelector('.rot-why').open = true;
+  }
+  /** In the plan: the week pattern on one line, with "Change" (opens "Edit my plan" on it). */
+  function weekLineHtml(plan) {
+    if (!plan.map) return '';
+    // From the latest change (rotation or one more run), PPG as placed in a full week of the general phase
+    var last = state.journal.levelUps.concat(state.journal.rotChanges).reduce(function (m, u) { return u.from > m ? u.from : m; }, '');
+    var full = plan.weeks.filter(function (w) { return w.phase !== 'race' && w.firstDay === w.start && w.start >= last; });
+    var ref = full.filter(function (w) { return w.phase === 'general'; })[0] || full[0], ppg = {};
+    if (ref) ref.sessions.forEach(function (s) { if (s.type === 'PPG') ppg[s.wd] = true; });
+    var items = '';
+    for (var d = 0; d < 7; d++) {
+      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[Plan.hillFormat(x[1], plan.hilly)] : null;
+      if (!x && !ppg[d]) continue;
+      items += '<span class="wl-d"><b>' + esc(t('wd' + d)) + '</b> <span class="tag tag-' + (x ? x[0] : 'PPG') + '">' + esc(t('s_' + (x ? x[0] : 'PPG'))) +
+        (f ? ' ' + esc(f.reps + '×' + fmtLen(f.dur)) : '') + (x && ppg[d] ? ' + ' + esc(t('s_PPG')) : '') + '</span></span>';
+    }
+    var later = last > todayIso() && state.journal.rotChanges.some(function (u) { return u.from === last; });
+    return '<div class="week-line"><span class="wl-t">' + esc(t('weekLine')) + (later ? ' <span class="muted">(' + esc(t('weekLineFrom', { d: fmtShort(last) })) + ')</span>' : '') + '</span>' +
+      items + '<button type="button" class="link small" data-action="editWeek">' + esc(t('editWeek')) + '</button></div>';
   }
 
   function dec(s) { return LANG === 'fr' ? s.replace('.', ',') : s; }
@@ -1584,6 +1675,7 @@
       '<span class="phase phase-' + w.phase + '">' + esc(t('phase_' + w.phase)) + '</span>' +
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
+      (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
       '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
     var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
     for (var o = 0; o < 7; o++) {
@@ -1644,7 +1736,7 @@
         rows.push(['f_main', t('mainT', { reps: s.reps, len: fmtLen(s.repSec) })]);
         rows.push(['f_pace', t('paceRep', { a: P(s.pace.fast), b: P(s.pace.slow), m: P(s.pace.mid) })]);
         rows.push(['f_hr', hr ? t('hrSub', { a: hr.zones.sub[0], b: hr.zones.sub[1] }) : hrNone]);
-        rows.push(['f_rec', t('recText', { r: fmtRec(s.rec) })]);
+        rows.push(['f_rec', t('recTempo', { r: fmtRec(s.rec) })]);
         rows.push(['f_cd', t('cdText', { m: s.cooldown })]);
         break;
       case 'X':
@@ -1939,7 +2031,8 @@
       save();
       renderAll();
     });
-    $('#buildBtn').addEventListener('click', build);
+    $('#buildBtn').addEventListener('click', function () { asNew = false; build(); });
+    $('#saveAsNew').addEventListener('click', function () { asNew = true; build(); });
     $('#ppgNote').addEventListener('click', function (e) {
       if (!e.target.closest('[data-action="resetPPG"]')) return;
       state.prefs.ppgMode = '';
@@ -1962,6 +2055,13 @@
       else if (e.target.closest('[data-action="plans"]')) plansModal();
     });
     $('#cancelEdit').addEventListener('click', cancelEdit);
+    $('#rotPreview').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-rot]');
+      if (!b) return;
+      var n = rotCount || 1, cur = +state.prefs.rotation || 0, to = b.getAttribute('data-rot');
+      state.prefs.rotation = to === 'next' ? (cur + 1) % n : to === 'prev' ? (cur - 1 + n) % n : 0;
+      changed();
+    });
     $('#raceAdd').addEventListener('click', function (e) {
       var b = e.target.closest('[data-add-race]');
       if (b) addRace(b.getAttribute('data-add-race'));
@@ -1989,13 +2089,11 @@
       if (e.target.closest('[data-action="plans"]')) { plansModal(); return; }
       if (e.target.closest('[data-action="new"]')) { newPlan(); return; }
       if (e.target.closest('[data-action="clear"]')) { clearAll(); return; }
-      var rot = e.target.closest('[data-rotate]');
-      if (rot && state.plan && state.plan.rotation) {
-        var r = state.plan.rotation, to = rot.getAttribute('data-rotate');
-        state.prefs.rotation = to === 'next' ? (r.index + 1) % r.count : to === 'prev' ? (r.index - 1 + r.count) % r.count : 0;
-        var keepTab = state.tab;
-        build();
-        if (state.tab !== keepTab) { state.tab = keepTab; save(); renderResult(); }
+      if (e.target.closest('[data-action="editWeek"]')) {
+        if (!editing) startEdit();
+        if (narrow.matches && $('#setupForm.wizard')) wizGo(3);
+        var rp = $('#rotPreview');
+        if (rp && !rp.hidden) rp.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       if (e.target.closest('[data-action="ics"]')) { exportIcs(); return; }

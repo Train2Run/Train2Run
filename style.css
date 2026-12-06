@@ -200,6 +200,15 @@ button:disabled { opacity: 0.4; cursor: default; }
 .wk-d small { font-size: 0.68rem; color: var(--muted); }
 .rot-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .rot-hint { margin: 8px 0 0; }
+.rot-form { margin: 4px 0 14px; }
+.rot-form .box.warn { margin: 8px 0 0; }
+.rot-later { margin: 8px 0 0; font-size: 0.82rem; font-weight: 600; color: var(--green-dark); }
+.week-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--green-line); background: var(--green-soft); border-radius: var(--radius); font-size: 0.82rem; }
+.week-line .wl-t { font-weight: 700; color: var(--green-dark); }
+.week-line .wl-d { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.week-line .wl-d b { font-size: 0.72rem; text-transform: uppercase; color: var(--muted); }
+.week-line .tag { font-size: 0.72rem; padding: 2px 5px; }
+.week-line .link { margin-left: auto; }
 @container (max-width: 480px) {
   .wk { gap: 2px; }
   .wk-d { padding: 3px 2px; }
@@ -383,6 +392,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .fw-main { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 14px; }
 .fw-goal { display: flex; flex-direction: column; min-width: 0; }
 .fw-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-outline.wide { width: 100%; margin-top: 8px; }
 .pill-saved { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
 .more-menu button.danger { color: var(--red-ink); }
 .fw-goal strong { font-size: 1.05rem; }

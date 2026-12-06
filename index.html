@@ -168,6 +168,8 @@
           </div>
           <small class="hint" id="hillyHint"></small>
         </div>
+        <!-- F19: the week pattern these settings give, with the other rotations -->
+        <div class="rot rot-form" id="rotPreview" hidden></div>
         <div class="field" id="doublesField"><span class="lbl" data-i18n="doubles"></span>
           <div class="seg" data-bind="prefs.doubles" data-num>
             <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
@@ -192,6 +194,7 @@
         <button type="button" class="btn-clear" id="wizBack" data-i18n="back"></button>
         <button type="button" class="btn-primary" id="wizNext" data-i18n="next"></button>
       </div>
+      <button type="button" class="btn-outline wide" id="saveAsNew" data-i18n="saveAsNew" hidden></button>
       <button type="button" class="btn-clear wide" id="cancelEdit" data-i18n="cancelEdit" hidden></button>
       <button type="button" class="btn-clear wide" id="clearBtn" data-i18n="clearValues"></button>
       </div>
