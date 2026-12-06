@@ -736,20 +736,23 @@
     // Keep open session cards and the scroll position across re-renders (feedback edits).
     var open = $all('#result details[open]').map(function (d) { return d.getAttribute('data-sid'); });
     var scroll = el.scrollTop;
-    // Two tabs: Plan (list of weeks or month view) and Progress (load, check-ins, re-test, paces & HR).
+    // Three tabs: Next run (today: next run, check-in, advice), Plan (list of weeks or month view)
+    // and Progress (paces & HR, load, check-ins, re-test).
     if (state.tab === 'cal') { state.tab = 'plan'; state.planView = 'month'; } // older saves
     if (state.tab === 'paces' || state.tab === 'track') state.tab = 'progress';
-    var tabs = [['plan', 'tabPlan'], ['progress', 'tabProgress']];
+    var tabs = [['next', 'tabNext'], ['plan', 'tabPlan'], ['progress', 'tabProgress']];
     if (!tabs.some(function (x) { return x[0] === state.tab; })) state.tab = 'plan';
+    var waiting = state.tab !== 'next' && nextWaiting(state.plan);
     var html = '<div class="tabs-row"><div class="tabs">' + tabs.map(function (x) {
-      return '<button type="button" data-tab="' + x[0] + '" class="' + (state.tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + '</button>';
+      var dot = x[0] === 'next' && waiting ? '<span class="tab-dot" title="' + esc(t('tabNextDot')) + '"></span>' : '';
+      return '<button type="button" data-tab="' + x[0] + '" class="' + (state.tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + dot + '</button>';
     }).join('') + '</div>' + moreMenuHtml() + '</div><p class="muted small tool-note" id="toolNote"></p>';
     html += '<div id="outdated"></div>';
     if (state.tab === 'progress') html += progressHtml(state.plan);
+    else if (state.tab === 'next') html += nextTabHtml(state.plan);
     else {
       var month = state.planView === 'month';
-      html += checkHtml(state.plan, true) + adviceHtml(state.plan) + nextRunHtml(state.plan) +
-        '<div class="seg seg-small view-switch" role="group" aria-label="' + esc(t('viewLabel')) + '">' +
+      html += '<div class="seg seg-small view-switch" role="group" aria-label="' + esc(t('viewLabel')) + '">' +
         '<button type="button" data-view="list" class="' + (month ? '' : 'on') + '">' + esc(t('viewList')) + '</button>' +
         '<button type="button" data-view="month" class="' + (month ? 'on' : '') + '">' + esc(t('viewMonth')) + '</button></div>' +
         (month ? calHtml(state.plan) : planHtml(state.plan));
@@ -762,6 +765,30 @@
     fillOutfits(); // V4: outfit blocks need the forecast
   }
 
+  /** "Next run" tab: what to do now — the check-in due, the load advice, then the next run. */
+  function nextTabHtml(plan) {
+    var h = checkHtml(plan, true) + adviceHtml(plan) + nextRunHtml(plan);
+    if (!upcoming(plan).length) h += '<div class="box ok">' + esc(t(plan.raceDate < todayIso() ? 'nextAfterRace' : 'nextNone')) + '</div>';
+    return h;
+  }
+  /** Something waits for the runner on "Next run" (a check-in to answer, advice not applied): dot on the tab. */
+  function nextWaiting(plan) {
+    var c = Track.dueCheck(plan, todayIso());
+    if (c && !(state.journal.checks[c.id] || {}).closed) return true;
+    var a = Track.advice(plan, state.feedback);
+    return !!(a && !state.journal.adjust.some(function (x) { return x.from === Track.sid(a.from); }));
+  }
+  /** "See in the plan": Plan tab, list view, the session's week open and the session unfolded. */
+  function showInPlan(id) {
+    var s = Track.find(state.plan, id), w = s && weekOf(s);
+    if (!s) return;
+    state.tab = 'plan'; state.planView = 'list';
+    if (w) uiOpen['w' + w.index + '|' + w.start] = true;
+    save();
+    renderResult();
+    var d = $('#result details.sess[data-sid="' + id + '"]');
+    if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+  }
   /** "⋯" menu: everything that isn't following the plan day to day (plans are saved by themselves). */
   function moreMenuHtml() {
     var items = [['plans', t('myPlans') + (state.saved.length ? ' (' + state.saved.length + ')' : '')], ['ics', t('exportIcs')], ['print', t('print')],
@@ -1119,7 +1146,8 @@
         '<button type="button" class="btn-outline small" data-nr-nav="1"' + (nrPick < week.length - 1 ? '' : ' disabled') + '>' + esc(t('nrNext')) + ' ›</button></div>'
       : '';
     return '<section class="box nextrun"><div class="nr-head"><strong>' + esc(t('nrTitle')) + '</strong>' + nav + '</div>' +
-      '<div class="nr-when">' + esc(dayLabel(s.date) + ' · ' + fmtClock(sessTime(s))) + '</div>' +
+      '<div class="nr-when">' + esc(dayLabel(s.date) + ' · ' + fmtClock(sessTime(s))) +
+      ' <button type="button" class="link small nr-inplan" data-in-plan="' + esc(Track.sid(s)) + '">' + esc(t('nrInPlan')) + '</button></div>' +
       sessionNrHtml(s, true) +
       '<div class="nr-usual"><span class="muted small">' + esc(t('nrUsual')) + '</span><div class="seg seg-small">' + usual + '</div>' +
       '<input type="time" class="w-m" data-nr-usual-time value="' + esc(state.next.time) + '" aria-label="' + esc(t('nrUsual')) + '"></div></section>';
@@ -2081,6 +2109,8 @@
       if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); return; }
       var view = e.target.closest('[data-view]');
       if (view) { state.planView = view.getAttribute('data-view'); save(); renderResult(); return; }
+      var inPlan = e.target.closest('[data-in-plan]');
+      if (inPlan) { showInPlan(inPlan.getAttribute('data-in-plan')); return; }
       var jump = e.target.closest('[data-jump]');
       if (jump) { var sec = document.getElementById(jump.getAttribute('data-jump')); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       if (e.target.closest('[data-action="build"]')) { build(); return; }
@@ -2167,6 +2197,8 @@
     editing = true;
     editSnap = { race: clone(e.race), profile: clone(e.profile), prefs: clone(e.prefs) };
   })();
+  // Coming back to the app: "Next run" first (the plan just built opened on "Plan"); nothing left to run → "Plan".
+  if (state.plan) state.tab =upcoming(state.plan).length ? 'next' : 'plan';
   if (state.plan && !editing) save(); // a plan from before auto-save goes into "My plans" now
   renderAll();
 })();

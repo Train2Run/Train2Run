@@ -113,10 +113,13 @@ input:disabled { background: var(--grey-soft); color: var(--muted); }
 .empty { text-align: center; padding: 18vh 20px; }
 .empty h2 { font-size: 1.5rem; margin: 0 0 10px; }
 .empty p { color: var(--muted); max-width: 440px; margin: 0 auto 18px; }
-.tabs { display: flex; gap: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-small); overflow: hidden; margin-bottom: 14px; width: max-content; max-width: 100%; }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-small); overflow: hidden; margin-bottom: 14px; width: max-content; max-width: 100%; }
 .tabs button { border: 0; background: var(--white); padding: 8px 16px; font-weight: 700; cursor: pointer; border-left: 1px solid var(--line); }
 .tabs button:first-child { border-left: 0; }
 .tabs button.on { background: var(--green); color: var(--white); }
+.tabs button { position: relative; min-width: 0; line-height: 1.2; white-space: normal; } /* equal widths: the widest label sets them all */
+.tab-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: #e07b00; box-shadow: 0 0 0 2px var(--white); }
+.nr-inplan { font-size: 0.8rem; font-weight: 600; margin-left: 4px; vertical-align: middle; }
 .summary { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; margin-bottom: 6px; }
 .summary h2 { margin: 0; font-size: 1.25rem; }
 .summary .muted { color: var(--muted); }
@@ -464,7 +467,7 @@ details.week > .week-head:hover { background: var(--grey-soft); }
 
 /* Tabs + "⋯" menu */
 .tabs-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
-.tabs-row .tabs { margin-bottom: 0; min-width: 0; }
+.tabs-row .tabs { margin-bottom: 0; min-width: 0; flex: 0 1 480px; width: auto; } /* three tabs of the same width */
 .more { position: relative; flex-shrink: 0; }
 .more-btn { width: 42px; height: 38px; border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white); font-size: 1.25rem; font-weight: 800; line-height: 1; cursor: pointer; }
 .more-btn:hover, .more-btn[aria-expanded="true"] { background: var(--green-soft); border-color: var(--green); }
@@ -479,7 +482,7 @@ details.week > .week-head:hover { background: var(--grey-soft); }
   .panel.result { padding: 14px 12px; }
   .tabs-row { gap: 6px; }
   .tabs-row .tabs { flex: 1 1 0; }
-  .tabs-row .tabs button { flex: 1 1 auto; min-width: 0; padding: 8px 6px; font-size: 0.82rem; }
+  .tabs-row .tabs button { padding: 8px 6px; font-size: 0.82rem; } /* narrow: a long label goes on two lines */
 }
 
 /* F24: print — only the plan, as a clean list */
