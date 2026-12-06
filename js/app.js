@@ -1444,12 +1444,12 @@
     });
     return h + '</table></div>';
   }
-  /** "Progress" tab: load, check-ins every 3 weeks, re-test, then paces & HR (today's paces are also in each session). */
+  /** "Progress" tab: paces & HR, load, check-ins every 3 weeks, then re-test. */
   function progressHtml(plan) {
-    var b = best(), checks = checksListHtml(plan), secs = [['prog-load', t('progLoad'), trackHtml(plan)]];
+    var b = best(), checks = checksListHtml(plan);
+    var secs = [['prog-paces', t('progPaces'), pacesHtml()], ['prog-load', t('progLoad'), trackHtml(plan)]];
     if (checks) secs.push(['prog-checks', t('chkList'), checks]);
     if (b) secs.push(['prog-retest', t('rtTitle'), retestHtml(b)]);
-    secs.push(['prog-paces', t('progPaces'), pacesHtml()]);
     return '<nav class="prog-nav" aria-label="' + esc(t('tabProgress')) + '">' + secs.map(function (s) {
       return '<button type="button" class="link small" data-jump="' + s[0] + '">' + esc(s[1]) + '</button>';
     }).join('') + '</nav>' + secs.map(function (s) {
