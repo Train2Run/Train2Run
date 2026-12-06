@@ -382,6 +382,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .follow { margin-top: 10px; }
 .fw-main { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 14px; }
 .fw-goal { display: flex; flex-direction: column; min-width: 0; }
+.fw-act { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill-saved { margin-left: 6px; vertical-align: middle; white-space: nowrap; }
+.more-menu button.danger { color: var(--red-ink); }
 .fw-goal strong { font-size: 1.05rem; }
 .fw-goal .muted { font-size: 0.85rem; }
 .fw-prob { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
@@ -438,6 +441,14 @@ details.week > .week-head:hover { background: var(--grey-soft); }
 .wiz-nav .btn-primary { margin-left: auto; min-width: 140px; }
 #setupForm.wizard[data-at="3"] .wiz-nav { margin-top: 8px; }
 #setupForm.wizard[data-at="3"] #wizBack { width: 100%; }
+
+/* Plan tab: list / month switch; Progress tab: sections with a jump bar */
+.view-switch { width: max-content; margin: 0 0 12px; }
+.view-switch button { padding: 6px 16px; }
+.prog-nav { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.prog-sec { scroll-margin-top: 12px; padding-top: 6px; }
+.prog-sec + .prog-sec { border-top: 1px solid var(--line); margin-top: 18px; }
+.prog-h { font-size: 1.1rem; margin: 12px 0 8px; }
 
 /* Tabs + "⋯" menu */
 .tabs-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 14px; }

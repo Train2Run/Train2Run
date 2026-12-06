@@ -15,6 +15,7 @@
     saved: [],         // F17: saved plans
     currentId: null,   // saved plan the workspace was opened from / saved to
     calMonth: '',      // F11: month shown in the calendar (YYYY-MM)
+    planView: 'list',  // Plan tab: 'list' (weeks) or 'month' (calendar)
     // V3: what happened during the plan. Answers to the level-up checks (F20, by check id), "one more run"
     // changes with the week setup used before them, re-tests (F23) and accepted advice (F21).
     journal: { checks: {}, levelUps: [], retests: [], adjust: [], moves: {}, times: {} },
@@ -151,9 +152,10 @@
     var free = state.prefs.days.filter(Boolean).length - state.prefs.runs;
     return Math.max(0, state.prefs.ppg - Math.max(0, free));
   }
-  function inputsKey() {
-    var r = clone(state.race); delete r.name;
-    var o = { r: r, p: state.profile, f: state.prefs }, j = journalKey(state.journal);
+  function inputsKey() { return inputsKeyOf(state.race, state.profile, state.prefs, state.journal); }
+  function inputsKeyOf(race, profile, prefs, journal) {
+    var r = clone(race); delete r.name;
+    var o = { r: r, p: profile, f: prefs }, j = journalKey(journal);
     if (j) o.j = j;
     return JSON.stringify(o);
   }
@@ -379,9 +381,12 @@
     if (ts) bits.push(t('followTarget', { t: Calc.fmtTime(ts) }));
     if (info && info.weeks) bits.push(t('followWeeks', { n: info.weeks }));
     el.hidden = false;
-    el.innerHTML = '<div class="fw-main"><div class="fw-goal"><strong>' + esc(r.name || t('d' + r.distance)) + '</strong>' +
+    // Plans save themselves: say so, and keep "My plans" one tap away.
+    el.innerHTML = '<div class="fw-main"><div class="fw-goal"><strong>' + esc(r.name || t('d' + r.distance)) +
+      (isSaved() ? ' <span class="pill pill-saved" title="' + esc(t('savedAutoTip')) + '">✓ ' + esc(t('savedAuto')) + '</span>' : '') + '</strong>' +
       '<span class="muted">' + esc(bits.join(' · ')) + '</span></div>' +
-      '<button type="button" class="btn-outline small" data-action="edit">' + esc(t('editPlan')) + '</button></div>' +
+      '<div class="fw-act"><button type="button" class="btn-outline small" data-action="edit">' + esc(t('editPlan')) + '</button>' +
+      '<button type="button" class="btn-clear small" data-action="plans">' + esc(t('myPlans')) + ' (' + state.saved.length + ')</button></div></div>' +
       (v.main
         ? '<details class="prob fw-prob t-' + v.color + '"><summary><span class="prob-main">' + v.main + '</span><span class="fw-more">' + esc(t('followChances')) + '</span></summary>' + v.body + '</details>'
         : '');
@@ -575,6 +580,7 @@
       if (state.currentId === id) state.currentId = null;
       save();
       renderSaved();
+      renderFollow();
       renderResult();
     }, true);
   }
@@ -609,6 +615,7 @@
   /* ---------- F18: clear values ---------- */
   function clearAll() {
     confirmBox(t('confirmClearTitle'), t('confirmClearText'), t('clearOk'), function () {
+      autoStore(false); // the plan on screen stays in "My plans"
       var fresh = clone(DEFAULT);
       fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next;
       Object.keys(state).forEach(function (k) { delete state[k]; });
@@ -671,29 +678,39 @@
     // Keep open session cards and the scroll position across re-renders (feedback edits).
     var open = $all('#result details[open]').map(function (d) { return d.getAttribute('data-sid'); });
     var scroll = el.scrollTop;
-    var tabs = [['plan', 'tabPlan'], ['cal', 'tabCal'], ['paces', 'tabPaces'], ['track', 'tabTrack']];
+    // Two tabs: Plan (list of weeks or month view) and Progress (load, check-ins, re-test, paces & HR).
+    if (state.tab === 'cal') { state.tab = 'plan'; state.planView = 'month'; } // older saves
+    if (state.tab === 'paces' || state.tab === 'track') state.tab = 'progress';
+    var tabs = [['plan', 'tabPlan'], ['progress', 'tabProgress']];
     if (!tabs.some(function (x) { return x[0] === state.tab; })) state.tab = 'plan';
     var html = '<div class="tabs-row"><div class="tabs">' + tabs.map(function (x) {
       return '<button type="button" data-tab="' + x[0] + '" class="' + (state.tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + '</button>';
     }).join('') + '</div>' + moreMenuHtml() + '</div><p class="muted small tool-note" id="toolNote"></p>';
     html += '<div id="outdated"></div>';
-    if (state.tab !== 'paces') html += checkHtml(state.plan, true) + adviceHtml(state.plan);
-    html += state.tab === 'paces' ? pacesHtml() : state.tab === 'cal' ? calHtml(state.plan) : state.tab === 'track' ? trackHtml(state.plan) : planHtml(state.plan);
+    if (state.tab === 'progress') html += progressHtml(state.plan);
+    else {
+      var month = state.planView === 'month';
+      html += checkHtml(state.plan, true) + adviceHtml(state.plan) + nextRunHtml(state.plan) +
+        '<div class="seg seg-small view-switch" role="group" aria-label="' + esc(t('viewLabel')) + '">' +
+        '<button type="button" data-view="list" class="' + (month ? '' : 'on') + '">' + esc(t('viewList')) + '</button>' +
+        '<button type="button" data-view="month" class="' + (month ? 'on' : '') + '">' + esc(t('viewMonth')) + '</button></div>' +
+        (month ? calHtml(state.plan) : planHtml(state.plan));
+    }
     el.innerHTML = html;
     open.forEach(function (id) { var d = el.querySelector('details[data-sid="' + id + '"]'); if (d) d.open = true; });
     el.scrollTop = scroll;
     renderOutdated();
-    if (state.tab === 'paces') retestForm();
+    if (state.tab === 'progress') retestForm();
     fillOutfits(); // V4: outfit blocks need the forecast
   }
 
   /** "⋯" menu: everything that isn't following the plan day to day (plans are saved by themselves). */
   function moreMenuHtml() {
     var items = [['plans', t('myPlans') + (state.saved.length ? ' (' + state.saved.length + ')' : '')], ['ics', t('exportIcs')], ['print', t('print')],
-      ['export', t('exportFile')], ['import', t('importFile')], ['new', t('newPlan')]];
+      ['export', t('exportFile')], ['import', t('importFile')], ['new', t('newPlan')], ['clear', t('clearValues')]];
     return '<div class="more"><button type="button" class="more-btn" data-action="more" aria-haspopup="true" aria-expanded="false" aria-label="' + esc(t('more')) + '" title="' + esc(t('more')) + '">⋯</button>' +
       '<div class="more-menu" role="menu" hidden>' + items.map(function (x) {
-        return (x[0] === 'new' ? '<hr>' : '') + '<button type="button" role="menuitem" data-action="' + x[0] + '">' + esc(x[1]) + '</button>';
+        return (x[0] === 'new' ? '<hr>' : '') + '<button type="button" role="menuitem"' + (x[0] === 'clear' ? ' class="danger"' : '') + ' data-action="' + x[0] + '">' + esc(x[1]) + '</button>';
       }).join('') + '</div></div>';
   }
   function toggleMore(open) {
@@ -1425,13 +1442,25 @@
         (x.rated ? '<b>' + num(x.actual) + '</b>' : '–') + '</td><td>' + x.done + '/' + x.count + '</td><td class="muted">' + num(x.cumPlanned) +
         (i <= lastRated ? ' / <b>' + num(x.cumActual) + '</b>' : '') + '</td></tr>';
     });
-    return h + '</table></div>' + checksListHtml(plan);
+    return h + '</table></div>';
+  }
+  /** "Progress" tab: load, check-ins every 3 weeks, re-test, then paces & HR (today's paces are also in each session). */
+  function progressHtml(plan) {
+    var b = best(), checks = checksListHtml(plan), secs = [['prog-load', t('progLoad'), trackHtml(plan)]];
+    if (checks) secs.push(['prog-checks', t('chkList'), checks]);
+    if (b) secs.push(['prog-retest', t('rtTitle'), retestHtml(b)]);
+    secs.push(['prog-paces', t('progPaces'), pacesHtml()]);
+    return '<nav class="prog-nav" aria-label="' + esc(t('tabProgress')) + '">' + secs.map(function (s) {
+      return '<button type="button" class="link small" data-jump="' + s[0] + '">' + esc(s[1]) + '</button>';
+    }).join('') + '</nav>' + secs.map(function (s) {
+      return '<section class="prog-sec" id="' + s[0] + '"><h2 class="prog-h">' + esc(s[1]) + '</h2>' + s[2] + '</section>';
+    }).join('');
   }
   /** F20: every level-up check of the plan, with its status. */
   function checksListHtml(plan) {
     var list = Track.checkIns(plan), today = todayIso();
     if (!list.length) return '';
-    var h = '<h3 class="sec">' + esc(t('chkList')) + '</h3><p class="muted small">' + esc(t('chkIntro')) + '</p><div class="scroll-x"><table class="t">';
+    var h = '<p class="muted small">' + esc(t('chkIntro')) + '</p><div class="scroll-x"><table class="t">';
     var lus = state.journal.levelUps, last = lus.reduce(function (m, u) { return !m || u.from > m.from ? u : m; }, null);
     list.forEach(function (c) {
       var a = state.journal.checks[c.id] || {}, res = Track.checkResult(a);
@@ -1470,7 +1499,7 @@
   function planHtml(plan) {
     var total = plan.weeks.reduce(function (a, w) { return a + w.total; }, 0);
     var title = state.race.name ? esc(state.race.name) : esc(t('d' + plan.raceKey));
-    var h = nextRunHtml(plan) + '<div class="summary"><h2>' + title + '</h2><span class="muted">' +
+    var h = '<div class="summary"><h2>' + title + '</h2><span class="muted">' +
       esc(t('planSummary', { weeks: plan.weeks.length, start: fmtDate(plan.startDate), race: fmtDate(plan.raceDate) })) +
       '</span><span class="muted">' + esc(t('totalTime', { t: Calc.fmtMinutes(total) })) + '</span></div>';
 
@@ -1671,7 +1700,7 @@
   }
   function retestHtml(b) {
     var plan = state.plan, max = retestMax(plan), list = state.journal.retests.slice().sort(function (x, y) { return x.date < y.date ? -1 : 1; });
-    var h = '<div class="retest"><h3 class="sec">' + esc(t('rtTitle')) + '</h3><p class="muted small">' + esc(t('rtIntro')) + '</p>';
+    var h = '<div class="retest"><p class="muted small">' + esc(t('rtIntro')) + '</p>';
     if (list.length) {
       var prev = b.used.vdot;
       h += '<ul class="rt-list">' + list.map(function (r) {
@@ -1829,7 +1858,6 @@
     var others = b.all.filter(function (x) { return x !== used; });
     if (others.length) h += ' · ' + esc(t('otherResults')) + ': ' + others.map(function (x) { return esc(t('r' + x.key)) + ' → ' + num(x.vdot, 1); }).join(', ');
     h += '</p>';
-    h += retestHtml(b);
     if (parseFloat(state.profile.vo2) > 0) h += '<p class="muted">' + esc(t('vo2Note', { v: state.profile.vo2 })) + '</p>';
     if (hr && hr.warning) h += '<div class="box warn">' + esc(t('hrWarning')) + '</div>';
     if (hr) h += '<p class="muted">' + esc(t('maxHr')) + ': <b>' + hr.max + ' bpm</b>' + badge(hr.maxEst) + '</p>';
@@ -1929,7 +1957,10 @@
       var k = e.target.getAttribute && e.target.getAttribute('data-keep');
       if (k) uiOpen[k] = e.target.open;
     }, true);
-    $('#followCard').addEventListener('click', function (e) { if (e.target.closest('[data-action="edit"]')) startEdit(); });
+    $('#followCard').addEventListener('click', function (e) {
+      if (e.target.closest('[data-action="edit"]')) startEdit();
+      else if (e.target.closest('[data-action="plans"]')) plansModal();
+    });
     $('#cancelEdit').addEventListener('click', cancelEdit);
     $('#raceAdd').addEventListener('click', function (e) {
       var b = e.target.closest('[data-add-race]');
@@ -1948,11 +1979,16 @@
     $('#result').addEventListener('click', function (e) {
       var tab = e.target.closest('[data-tab]');
       if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); return; }
+      var view = e.target.closest('[data-view]');
+      if (view) { state.planView = view.getAttribute('data-view'); save(); renderResult(); return; }
+      var jump = e.target.closest('[data-jump]');
+      if (jump) { var sec = document.getElementById(jump.getAttribute('data-jump')); if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
       if (e.target.closest('[data-action="build"]')) { build(); return; }
       if (e.target.closest('[data-action="more"]')) { toggleMore(); return; }
       if (e.target.closest('.more-menu')) toggleMore(false);
       if (e.target.closest('[data-action="plans"]')) { plansModal(); return; }
       if (e.target.closest('[data-action="new"]')) { newPlan(); return; }
+      if (e.target.closest('[data-action="clear"]')) { clearAll(); return; }
       var rot = e.target.closest('[data-rotate]');
       if (rot && state.plan && state.plan.rotation) {
         var r = state.plan.rotation, to = rot.getAttribute('data-rotate');
@@ -1996,10 +2032,15 @@
     });
     $('#clearBtn').addEventListener('click', clearAll);
     bindNextRun();
-    var rs;
+    var rs, lastW = $('#result').clientWidth;
     window.addEventListener('resize', function () {
       clearTimeout(rs);
-      rs = setTimeout(function () { if (state.plan && state.tab === 'track') renderResult(); }, 200);
+      rs = setTimeout(function () {
+        // Charts are drawn at the panel's width: redraw only when the width changes (not when a phone's address bar hides)
+        var w = $('#result').clientWidth;
+        if (w !== lastW && state.plan && state.tab === 'progress') renderResult();
+        lastW = w;
+      }, 200);
     });
     $('#myPlans').addEventListener('click', function (e) {
       var o = e.target.closest('[data-open-plan]'), d = e.target.closest('[data-del-plan]');
@@ -2020,5 +2061,14 @@
 
   bind();
   refreshStalePlan();
+  // "Edit my plan" left unfinished (page closed): reopen the form with those changes, "Cancel" gives back the saved plan's inputs.
+  (function () {
+    var e = currentEntry();
+    if (!state.plan || !e || state.planKey === inputsKey() || normKey(e.planKey || '') !== normKey(state.planKey || '')) return;
+    if (normKey(inputsKeyOf(e.race, e.profile, e.prefs, e.journal)) !== normKey(state.planKey)) return;
+    editing = true;
+    editSnap = { race: clone(e.race), profile: clone(e.profile), prefs: clone(e.prefs) };
+  })();
+  if (state.plan && !editing) save(); // a plan from before auto-save goes into "My plans" now
   renderAll();
 })();
