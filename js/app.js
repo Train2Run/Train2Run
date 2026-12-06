@@ -876,7 +876,7 @@
     var warn = spacingWarn(s);
     if (warn) h += '<div class="box warn small">' + esc(warn) + '</div>';
     if (inCard || inForecast(s)) {
-      h += '<div class="nr-outfit" data-outfit="' + esc(id) + '">' + outfitHtml(s) + '</div>' + fuelHtml(s);
+      h += '<div class="nr-outfit" data-outfit="' + esc(id) + '">' + outfitHtml(s) + '</div>' + ctaHtml(s);
     }
     return h + '</div>';
   }
@@ -914,15 +914,21 @@
     });
     return q;
   }
-  function fuelHtml(s) {
+  /** The two ways out of the card: outfit (Dress2Run, always plain) then fuel (Fuel2Run, highlighted beyond 1 h). */
+  function ctaHtml(s) {
     var strong = fuelStrong(s);
-    return '<div class="nr-fuel-row"><a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-fuel" data-fuel="' + esc(Track.sid(s)) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
-      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a>' +
-      (strong ? '' : '<span class="muted small">' + esc(t('nrShort')) + '</span>') + '</div>';
+    return '<div class="nr-cta">' +
+      '<a class="btn-outline nr-go" data-dress="' + esc(Track.sid(s)) + '" href="' + esc(dressHref(s)) + '" target="_blank" rel="noopener">' +
+      icon('longSleeve') + '<span>' + esc(t('nrDress')) + '</span>' + icon('external') + '</a>' +
+      '<a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-go nr-fuel" data-fuel="' + esc(Track.sid(s)) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
+      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a></div>' +
+      (strong ? '' : '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>');
   }
+  /** City chosen in the card → that city; otherwise Dress2Run asks the browser for my location itself
+   *  (here=1: the position never travels in the link). */
   function dressHref(s) {
     var q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]].concat(sessionParams(s));
-    if (state.next.city && !herePos) q.push(['city', state.next.city.name]);
+    q.push(state.next.city && !herePos ? ['city', state.next.city.name] : ['here', 1]);
     q.push(['lang', LANG]);
     return DRESS_URL + '#' + q.map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&');
   }
@@ -949,8 +955,7 @@
     }
     var foot = '<div class="nr-foot"><span class="muted small">' + icon('pin') + esc(placeLabel(p)) +
       ' · <button type="button" class="link small" data-nr-change>' + esc(t('nrChange')) + '</button></span>' +
-      '<label class="chk small"><input type="checkbox" data-nr-cold' + (state.next.cold ? ' checked' : '') + '> ' + esc(t('nrCold')) + '</label>' +
-      '<a class="link small" href="' + esc(dressHref(s)) + '" target="_blank" rel="noopener">' + esc(t('nrDress')) + ' ↗</a></div>';
+      '<label class="chk small"><input type="checkbox" data-nr-cold' + (state.next.cold ? ' checked' : '') + '> ' + esc(t('nrCold')) + '</label></div>';
     var head = '<div class="nr-ot"><strong>' + esc(t('nrOutfit')) + '</strong>';
     if (!inForecast(s)) return head + '</div><p class="muted small">' + esc(t('nrLater', { d: fmtDate(Outfit.availableFrom(s.date), { weekday: 'long', day: 'numeric', month: 'long' }) })) + '</p>' + foot;
     if (wx.key !== placeKey(p) || (!wx.data && !wx.err)) return head + '</div><p class="muted small">' + esc(t('nrLoading')) + '</p>' + foot;
@@ -984,6 +989,10 @@
     $all('a[data-fuel]').forEach(function (a) {
       var s = Track.find(state.plan, a.getAttribute('data-fuel'));
       if (s) a.href = fuelHref(s);
+    });
+    $all('a[data-dress]').forEach(function (a) {
+      var s = Track.find(state.plan, a.getAttribute('data-dress'));
+      if (s) a.href = dressHref(s);
     });
     loadWeather();
   }

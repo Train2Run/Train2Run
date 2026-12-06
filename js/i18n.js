@@ -218,7 +218,7 @@ var I18N = {
     nrService: 'The weather service isn’t answering. Try again in a moment.', nrNotFound: 'City not found: “{c}”. Check the spelling?',
     nrGeo: 'Your location isn’t available (refused or not found). Type a city.', nrRetry: 'Try again',
     nrFeels: 'Feels like {t} °C at {h}', nrWind: 'wind {v} km/h', nrRain: 'rain {v} %',
-    nrDress: 'Open in Dress2Run', nrFuel: 'Prepare my fuel with Fuel2Run', nrShort: 'Short session: drinking to thirst is often enough.',
+    nrDress: 'Prepare my outfit with Dress2Run', nrFuel: 'Prepare my fuel with Fuel2Run', nrShort: 'Short session: drinking to thirst is often enough.',
     nrCredit: 'Weather: Open-Meteo.com', nrDetails: 'See the session'
   },
   fr: {
@@ -439,7 +439,7 @@ var I18N = {
     nrService: 'La météo ne répond pas pour le moment. Réessaie dans un instant.', nrNotFound: 'Ville introuvable : « {c} ». Vérifie l’orthographe ?',
     nrGeo: 'Ta position n’est pas disponible (refusée ou introuvable). Tape une ville.', nrRetry: 'Réessayer',
     nrFeels: 'Ressenti {t} °C à {h}', nrWind: 'vent {v} km/h', nrRain: 'pluie {v} %',
-    nrDress: 'Ouvrir dans Dress2Run', nrFuel: 'Préparer mon ravito avec Fuel2Run', nrShort: 'Séance courte : boire à ta soif suffit souvent.',
+    nrDress: 'Préparer ma tenue avec Dress2Run', nrFuel: 'Préparer mon ravito avec Fuel2Run', nrShort: 'Séance courte : boire à ta soif suffit souvent.',
     nrCredit: 'Météo : Open-Meteo.com', nrDetails: 'Voir la séance'
   }
 };

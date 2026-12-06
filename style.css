@@ -340,10 +340,12 @@ button:disabled { opacity: 0.4; cursor: default; }
 .nr-place .ico { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
 .nr-place .err { flex-basis: 100%; margin: 0; }
 .nr-place .err:empty { display: none; }
-.nr-fuel-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 10px; }
-.nr-fuel { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
-.nr-fuel .ico { color: var(--white); width: 18px; height: 18px; }
-.nr-fuel.btn-outline .ico { color: var(--green-dark); }
+.nr-cta { display: flex; flex-wrap: wrap; gap: 8px 10px; margin-top: 10px; }
+.nr-go { flex: 1 1 240px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+.nr-go .ico { width: 18px; height: 18px; flex: none; }
+.nr-go.btn-primary .ico { color: var(--white); }
+.nr-go.btn-outline .ico { color: var(--green-dark); }
+.nr-short { margin: 6px 0 0; }
 .nr-usual { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--green-line); }
 .nr-usual .seg { flex: 0 0 auto; }
 .nr-usual .seg button { white-space: nowrap; }
