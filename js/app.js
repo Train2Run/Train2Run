@@ -854,19 +854,24 @@
       : '';
     return '<section class="box nextrun"><div class="nr-head"><strong>' + esc(t('nrTitle')) + '</strong>' + nav + '</div>' +
       '<div class="nr-when">' + esc(dayLabel(s.date) + ' · ' + fmtClock(sessTime(s))) + '</div>' +
-      '<div class="nr-what"><span class="tag tag-' + calType(s) + '">' + esc(t('n_' + s.type)) + '</span> ' +
-      esc(Calc.fmtMinutes(s.dur) + (shortText(s) ? ' · ' + shortText(s) : '')) +
-      ' <button type="button" class="link small" data-open="' + esc(Track.sid(s)) + '">' + esc(t('nrDetails')) + '</button></div>' +
       sessionNrHtml(s, true) +
       '<div class="nr-usual"><span class="muted small">' + esc(t('nrUsual')) + '</span><div class="seg seg-small">' + usual + '</div>' +
       '<input type="time" class="w-m" data-nr-usual-time value="' + esc(state.next.time) + '" aria-label="' + esc(t('nrUsual')) + '"></div></section>';
   }
 
-  /** F26–F28 block of a running session: start time, move, outfit and fuel (the last two in the next 7 days). */
+  /** F26–F28 block of a running session, on one grid (see style.css): in the card, the session line and "See the session";
+   *  then start time and move | outfit button; moved line and warning; outfit or city field (full width); drink tip | fuel button.
+   *  Outfit and fuel only in the next 7 days (always in the card). */
   function sessionNrHtml(s, inCard) {
     if (!isRun(s)) return '';
-    var id = Track.sid(s), h = '<div class="nr" data-nr="' + esc(id) + '"><div class="nr-row">' +
-      '<label class="nr-f"><span>' + esc(t('nrTime')) + '</span><input type="time" class="w-m" data-nr-time="' + esc(id) + '" value="' + esc(sessTime(s)) + '"></label>';
+    var id = Track.sid(s), show = inCard || inForecast(s), h = '';
+    if (inCard) {
+      h += '<div class="nr-what"><span class="tag tag-' + calType(s) + '">' + esc(t('n_' + s.type)) + '</span> ' +
+        esc(Calc.fmtMinutes(s.dur) + (shortText(s) ? ' · ' + shortText(s) : '')) + '</div>' +
+        '<button type="button" class="btn-outline nr-go nr-open" data-open="' + esc(id) + '">' + icon('eye') + '<span>' + esc(t('nrDetails')) + '</span></button>' +
+        '<hr class="nr-sep">';
+    }
+    h += '<div class="nr-row"><label class="nr-f"><span>' + esc(t('nrTime')) + '</span><input type="time" class="w-m" data-nr-time="' + esc(id) + '" value="' + esc(sessTime(s)) + '"></label>';
     if (s.type !== 'RACE') {
       var days = moveTargets(s);
       h += '<label class="nr-f"><span>' + esc(t('nrMove')) + '</span>' + (days.length
@@ -875,13 +880,19 @@
         : '<span class="muted small">' + esc(t('nrMoveNone')) + '</span>') + '</label>';
     }
     h += '</div>';
-    if (s.home) h += '<p class="small nr-moved">' + esc(t('nrMoved', { d: dayText(s.home) })) + ' <button type="button" class="link small" data-nr-unmove="' + esc(id) + '">' + esc(t('nrUnmove')) + '</button></p>';
-    var warn = spacingWarn(s);
-    if (warn) h += '<div class="box warn small">' + esc(warn) + '</div>';
-    if (inCard || inForecast(s)) {
-      h += outfitFuelHtml(s);
+    if (show) h += dressBtnHtml(s);
+    var warn = spacingWarn(s), extra = '';
+    if (s.home) extra += '<p class="small nr-moved">' + esc(t('nrMoved', { d: dayText(s.home) })) + ' <button type="button" class="link small" data-nr-unmove="' + esc(id) + '">' + esc(t('nrUnmove')) + '</button></p>';
+    if (warn) extra += '<div class="box warn small">' + esc(warn) + '</div>';
+    if (extra) h += '<div class="nr-extra">' + extra + '</div>';
+    if (show) {
+      var strong = fuelStrong(s);
+      h += '<div class="nr-outfit" data-outfit="' + esc(id) + '">' + outfitHtml(s) + '</div>' +
+        (strong ? '' : '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>') +
+        '<a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-go nr-fuel" data-fuel="' + esc(id) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
+        icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a>';
     }
-    return h + '</div>';
+    return '<div class="nr' + (inCard ? ' nr-card' : '') + '" data-nr="' + esc(id) + '"><div class="nr-layout">' + h + '</div></div>';
   }
 
   /* F28: fuel button (Fuel2Run, prefilled through the link) */
@@ -917,16 +928,6 @@
     });
     return q;
   }
-  /** Outfit and fuel, on a grid: outfit block | Dress2Run button, then drink tip | Fuel2Run button
-   *  (one column on a narrow screen). Dress2Run is always plain; Fuel2Run is highlighted beyond 1 h. */
-  function outfitFuelHtml(s) {
-    var id = Track.sid(s), strong = fuelStrong(s);
-    return '<div class="nr-grid">' +
-      '<div class="nr-outfit" data-outfit="' + esc(id) + '">' + outfitHtml(s) + '</div>' + dressBtnHtml(s) +
-      (strong ? '' : '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>') +
-      '<a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-go nr-fuel" data-fuel="' + esc(id) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
-      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a></div>';
-  }
   /** Outfit button. No place yet: "Prepare my outfit" takes my position and shows the outfit right here in the card.
    *  Once the outfit is shown: "Open in Dress2Run" (new tab, same place and slot). */
   function dressBtnHtml(s) {
@@ -951,6 +952,7 @@
   /* F27: outfit for the slot, with Dress2Run's rules (outfit.js) */
   var UI_ICONS = {
     bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', external: '<path d="M7 17 17 7M9 7h8v8"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
     pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'
   };
   function icon(name) {

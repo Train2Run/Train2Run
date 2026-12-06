@@ -310,16 +310,17 @@ button:disabled { opacity: 0.4; cursor: default; }
 .nr-nav { display: flex; align-items: center; gap: 8px; }
 .nr-nav button.small { padding: 4px 10px; }
 .nr-when { font-size: 1.15rem; font-weight: 800; margin-top: 4px; }
-.nr-what { margin: 2px 0 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.nr-what { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .nr { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
-.nextrun > .nr { border-top-color: var(--green-line); }
+.nextrun > .nr { margin-top: 4px; padding-top: 0; border-top: 0; }
+.nr-sep { border: 0; border-top: 1px solid var(--green-line); margin: 2px 0; }
 .nr-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: flex-end; }
 .nr-f { display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; color: var(--muted); font-weight: 600; }
 .nr-f.grow { flex: 1 1 180px; }
 .nr-f input, .nr-f select { border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: 6px 8px; background: var(--white); font: inherit; font-size: 0.88rem; color: var(--ink); min-height: 34px; }
-.nr-moved { margin: 6px 0 0; color: var(--green-dark); }
+.nr-moved { margin: 0; color: var(--green-dark); }
 .nr .box.warn { margin: 6px 0 0; }
-.nr-outfit { margin-top: 8px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.nr-outfit { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
 .nr-ot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .nr-feels { text-transform: none; font-size: 0.8rem; background: var(--green); color: var(--white); padding: 2px 8px; border-radius: var(--radius-small); }
 .nr-wx { margin: 4px 0 6px; }
@@ -341,18 +342,25 @@ button:disabled { opacity: 0.4; cursor: default; }
 .nr-place .ico { width: 16px; height: 16px; vertical-align: -3px; margin-right: 4px; }
 .nr-place .err { flex-basis: 100%; margin: 0; }
 .nr-place .err:empty { display: none; }
-/* Outfit + fuel grid: one column on a narrow block, two columns (buttons on the right) when there is room */
+/* Session block grid. Narrow: one column. Wide: the buttons in a right column of one width
+   ("See the session" | Dress2Run | Fuel2Run), each level with its line; the outfit or city field spans the full width. */
 .nr { container-type: inline-size; }
-.nr-grid { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-areas: "outfit" "dress" "fuel" "short"; gap: 8px; margin-top: 8px; }
-.nr-grid .nr-outfit { grid-area: outfit; margin-top: 0; }
+.nr-layout { display: grid; grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "what" "open" "sep" "row" "extra" "outfit" "dress" "fuel" "short"; gap: 8px; }
+.nr-what { grid-area: what; }
+.nr-open { grid-area: open; }
+.nr-sep { grid-area: sep; }
+.nr-row { grid-area: row; }
+.nr-extra { grid-area: extra; }
+.nr-outfit { grid-area: outfit; }
 .nr-dress { grid-area: dress; }
 .nr-fuel { grid-area: fuel; }
 .nr-short { grid-area: short; margin: 0; }
 @container (min-width: 620px) {
-  .nr-grid { grid-template-columns: minmax(0, 1fr) max-content; grid-template-areas: "outfit dress" "short fuel"; column-gap: 12px; }
-  .nr-dress { align-self: start; }
-  .nr-grid:has(.nr-place) .nr-dress { align-self: end; margin-bottom: 6px; } /* level with the city field */
-  .nr-short { align-self: center; }
+  .nr-layout { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 14px;
+    grid-template-areas: "what open" "sep sep" "row dress" "extra extra" "outfit outfit" "short fuel"; }
+  .nr-what, .nr-open, .nr-short, .nr-fuel { align-self: center; }
+  .nr-dress { align-self: end; margin-bottom: -4px; } /* centred on the start-time field (34 px), the button is 43 px */
 }
 .nr-go { display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
 .nr-go .ico { width: 18px; height: 18px; flex: none; }
