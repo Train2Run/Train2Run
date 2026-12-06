@@ -615,6 +615,29 @@
   var a6 = mk({ runs: 6, option: 'A', dplus: 120 }), f6 = mk({ runs: 6, option: 'A' });
   ok(a6.weeks.every(function (w, i) { return sig(w) === sig(f6.weeks[i]); }), 'Plans without an X-session (option A, 2–5 runs) do not change with D+');
 
+  /* ---------- H. Version 4: next run (shared outfit rules) ---------- */
+  section('H. Version 4');
+  function wear(feels, cold, type) { var r = Outfit.build(feels, cold, type), all = []; Outfit.GROUP_ORDER.forEach(function (g) { all = all.concat(r.groups[g]); }); return { r: r, all: all.join(',') }; }
+  var o12 = wear(12, false, 'easy'), oM2 = wear(-2, false, 'easy'), o5c = wear(5, true, 'easy'), o5ci = wear(5, true, 'intense'), o5r = wear(5, false, 'race');
+  ok(o12.all === 'shortSleeve,shorts,lightSocks', 'Outfit (Dress2Run rules): feels like 12 °C, easy → short-sleeve T-shirt, shorts, light socks', o12.all);
+  ok(oM2.all === 'beanie,neckWarmer,longSleeve,extraLayers,windbreaker,gloves,tights,warmSocks', 'Feels like −2 °C → beanie, neck warmer, layers, windbreaker, gloves, tights, warm socks', oM2.all);
+  ok(o5c.r.adjusted === 2 && o5c.all === 'longSleeve,windbreaker,tights,warmSocks' && o5ci.r.adjusted === 6 && o5ci.all === 'longSleeve,tights,lightSocks',
+    'Feels like 5 °C + feels the cold → 2 °C (windbreaker, warm socks); + intense → 6 °C (long sleeves, tights)', o5c.all + ' | ' + o5ci.all);
+  var tr5 = Outfit.tips(o5r.r.groups, { apparent: 5, rain: 0, wind: 5 }, 'race');
+  ok(o5r.r.adjusted === 12 && o5r.r.groups.top.join() === 'shortSleeve,armSleeves' && tr5.join() === 'raceDrink,raceFood,raceLayer',
+    'Race at 5 °C → adjusted 12 °C, short sleeves + arm sleeves, race tips (drink, food, old top)', o5r.all + ' | ' + tr5.join());
+  var ft = Outfit.FROM_TRAIN;
+  ok(ft.E === 'easy' && ft.SPR === 'easy' && ft.L === 'long' && ft.T === 'intense' && ft.X === 'intense' && ft.RP === 'intense' && ft.RACE === 'race',
+    'Train2Run session → Dress2Run session: easy run → Easy, Long Run → Long run, tempo / X-session / race pace → Intense, race → Race');
+  var fake = { hourly: { time: ['2026-12-14T08:00', '2026-12-14T09:00'], temperature_2m: [4, 6], apparent_temperature: [1, 3],
+    relative_humidity_2m: [80, 75], precipitation_probability: [10, 20], wind_speed_10m: [8, 12], weather_code: [3, 2], is_day: [1, 1] } };
+  var s9 = Outfit.atSlot(fake, '2026-12-14', '09:00'), s840 = Outfit.atSlot(fake, '2026-12-14', '08:40'), s820 = Outfit.atSlot(fake, '2026-12-14', '08:20');
+  ok(s9 && s9.apparent === 3 && s9.rain === 20 && s840.apparent === 3 && s820.apparent === 1 && Outfit.atSlot(fake, '2026-12-15', '09:00') === null,
+    'Weather at the slot: hourly forecast at the session time (rounded to the nearest hour); none outside the forecast');
+  ok(Outfit.availableFrom('2026-12-20') === '2026-12-14', 'A session on 20 Dec gets its forecast from 14 Dec (7-day forecast)', Outfit.availableFrom('2026-12-20'));
+  var mv = { date: '2026-12-19', home: '2026-12-20', type: 'L' };
+  ok(Track.sid(mv) === '2026-12-20|L', 'A moved session keeps its id (its feedback and adjustments follow it)', Track.sid(mv));
+
   /* ---------- i18n ---------- */
   section('Languages');
   var missing = Object.keys(I18N.en).filter(function (k) { return !(k in I18N.fr); })

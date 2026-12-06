@@ -23,18 +23,20 @@
         </div>
       </header>
 
-      <!-- Saved plans (F17) -->
+      <!-- Following a plan: one-line summary of the goal, chances and "Edit my plan" (the form below is hidden) -->
+      <section class="card follow" id="followCard" hidden></section>
+
+      <div id="setupForm">
+      <!-- Saved plans (F17), shown here only before a plan exists; otherwise in the ⋯ menu -->
       <section class="card saved" id="myPlans"></section>
 
-      <!-- 1. Race -->
+      <!-- On a phone, while creating a plan: one step per screen ("wizard") -->
+      <div class="wiz-progress" id="wizProgress" hidden></div>
+
+      <!-- 1. Goal -->
+      <section class="step-block" data-step="1">
       <h2 class="step" data-i18n="s1Title"></h2>
       <section class="card">
-        <div class="row">
-          <label class="field grow"><span data-i18n="raceName"></span>
-            <input type="text" data-bind="race.name" data-i18n-ph="raceNamePh"></label>
-          <label class="field"><span data-i18n="raceDate"></span>
-            <input type="date" data-bind="race.date"></label>
-        </div>
         <div class="field"><span class="lbl" data-i18n="distance"></span>
           <div class="seg" data-bind="race.distance">
             <button type="button" data-value="5k" data-i18n="d5k"></button>
@@ -44,6 +46,8 @@
           </div>
         </div>
         <div class="row">
+          <label class="field"><span data-i18n="raceDate"></span>
+            <input type="date" data-bind="race.date"></label>
           <div class="field"><span class="lbl" data-i18n="target"></span>
             <div class="inline">
               <input type="number" min="0" max="9" class="w-s" data-bind="race.th" aria-label="hours"><span data-i18n="h"></span>
@@ -51,38 +55,32 @@
               <input type="number" min="0" max="59" class="w-s" data-bind="race.ts" aria-label="seconds"><span data-i18n="sec"></span>
             </div>
           </div>
-          <label class="field"><span data-i18n="dplus"></span>
+        </div>
+        <div class="row">
+          <label class="field grow"><span><span data-i18n="raceName"></span> <em class="opt" data-i18n="optional"></em></span>
+            <input type="text" data-bind="race.name" data-i18n-ph="raceNamePh"></label>
+          <label class="field"><span><span data-i18n="dplus"></span> <em class="opt" data-i18n="optional"></em></span>
             <input type="number" min="0" class="w-m" data-bind="race.dplus" placeholder="0"></label>
         </div>
         <div class="field"><span class="lbl" data-i18n="prepTitle"></span>
-          <div class="row">
-            <label class="field"><span data-i18n="startDate"></span>
-              <input type="date" id="startDate"><small class="calc" id="startCalc"></small></label>
-            <label class="field"><span data-i18n="weeksLbl"></span>
-              <input type="number" min="1" max="52" class="w-m" id="weeks"><small class="calc" id="weeksCalc"></small></label>
+          <p class="prep-auto" id="prepAuto"></p>
+          <div id="prepFields" hidden>
+            <div class="row">
+              <label class="field"><span data-i18n="startDate"></span>
+                <input type="date" id="startDate"><small class="calc" id="startCalc"></small></label>
+              <label class="field"><span data-i18n="weeksLbl"></span>
+                <input type="number" min="1" max="52" class="w-m" id="weeks"><small class="calc" id="weeksCalc"></small></label>
+            </div>
+            <small class="hint" data-i18n="prepHint"></small>
           </div>
-          <small class="hint" data-i18n="prepHint"></small>
         </div>
       </section>
+      </section>
 
-      <section class="card prob" id="probCard"></section>
-
-      <!-- 2. Profile -->
+      <!-- 2. Profile: level, VO2max and the recent race(s) that set the paces -->
+      <section class="step-block" data-step="2">
       <h2 class="step" data-i18n="s2Title"></h2>
       <section class="card">
-        <div class="row">
-          <label class="field"><span data-i18n="height"></span><input type="number" min="0" class="w-m" data-bind="profile.height"></label>
-          <label class="field"><span data-i18n="weight"></span><input type="number" min="0" class="w-m" data-bind="profile.weight"></label>
-          <label class="field"><span data-i18n="age"></span><input type="number" min="0" class="w-m" data-bind="profile.age"></label>
-          <label class="field"><span data-i18n="vo2"></span><input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
-        </div>
-        <div class="field"><span class="lbl" data-i18n="hrTitle"></span>
-          <div class="row">
-            <label class="field"><span data-i18n="hrMax"></span><input type="number" min="0" class="w-m" data-bind="profile.hrMax"></label>
-            <label class="field"><span data-i18n="hrLT1"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT1"></label>
-            <label class="field"><span data-i18n="hrLT2"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT2"></label>
-          </div>
-        </div>
         <div class="field"><span class="lbl" data-i18n="level"></span>
           <div class="seg" data-bind="profile.level">
             <button type="button" data-value="beginner" data-i18n="beginner"></button>
@@ -90,40 +88,55 @@
             <button type="button" data-value="advanced" data-i18n="advanced"></button>
           </div>
         </div>
-      </section>
-
-      <!-- 3. Recent races -->
-      <h2 class="step" data-i18n="s3Title"></h2>
-      <section class="card">
+        <label class="field"><span><span data-i18n="vo2"></span> <em class="opt" data-i18n="optional"></em></span>
+          <input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
         <div class="field"><span class="lbl" data-i18n="resultsTitle"></span>
-          <div class="row">
-            <div class="race-res">
+          <div class="row races">
+            <div class="race-res" data-race="5k" hidden>
               <label class="field"><span data-i18n="t5k"></span><input type="text" class="w-m" placeholder="22:30" data-bind="profile.t5k"></label>
               <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.d5k"></label>
             </div>
-            <div class="race-res">
+            <div class="race-res" data-race="10k" hidden>
               <label class="field"><span data-i18n="t10k"></span><input type="text" class="w-m" placeholder="47:00" data-bind="profile.t10k"></label>
               <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.d10k"></label>
             </div>
-            <div class="race-res">
+            <div class="race-res" data-race="half" hidden>
               <label class="field"><span data-i18n="thalf"></span><input type="text" class="w-m" placeholder="1:45:00" data-bind="profile.thalf"></label>
               <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.dhalf"></label>
             </div>
-            <div class="race-res">
+            <div class="race-res" data-race="marathon" hidden>
               <label class="field"><span data-i18n="tmarathon"></span><input type="text" class="w-m" placeholder="3:45:00" data-bind="profile.tmarathon"></label>
               <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.dmarathon"></label>
             </div>
           </div>
-          <div class="row">
+          <div class="row" data-race="cooper" hidden>
             <label class="field"><span data-i18n="halfCooper"></span><input type="number" min="0" class="w-m" placeholder="1500" data-bind="profile.halfCooper"></label>
             <label class="field"><span data-i18n="cooper"></span><input type="number" min="0" class="w-m" placeholder="2800" data-bind="profile.cooper"></label>
           </div>
-          <small class="hint" data-i18n="timeHint"></small>
+          <div class="race-add" id="raceAdd"></div>
+          <small class="hint" id="timeHint" data-i18n="timeHint"></small>
         </div>
+        <details class="fold-card" id="hrFold">
+          <summary><span data-i18n="hrFuelTitle"></span> <em class="opt" id="hrFoldCount"></em></summary>
+          <small class="hint" data-i18n="hrFuelHint"></small>
+          <div class="row">
+            <label class="field"><span data-i18n="age"></span><input type="number" min="0" class="w-m" data-bind="profile.age"></label>
+            <label class="field"><span data-i18n="weight"></span><input type="number" min="0" class="w-m" data-bind="profile.weight"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span data-i18n="hrMax"></span><input type="number" min="0" class="w-m" data-bind="profile.hrMax"></label>
+            <label class="field"><span data-i18n="hrLT1"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT1"></label>
+            <label class="field"><span data-i18n="hrLT2"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT2"></label>
+          </div>
+        </details>
       </section>
 
-      <!-- 4. Training week -->
-      <h2 class="step" data-i18n="s4Title"></h2>
+      <section class="card prob" id="probCard"></section>
+      </section>
+
+      <!-- 3. Training week -->
+      <section class="step-block" data-step="3">
+      <h2 class="step" data-i18n="s3Title"></h2>
       <section class="card">
         <div class="field"><span class="lbl" data-i18n="runs"></span>
           <div class="seg" data-bind="prefs.runs" data-num>
@@ -131,34 +144,6 @@
             <button type="button" data-value="4">4</button><button type="button" data-value="5">5</button>
             <button type="button" data-value="6">6</button><button type="button" data-value="7">7</button>
           </div>
-        </div>
-        <div class="field" id="optionField"><span class="lbl" data-i18n="option"></span>
-          <div class="seg" data-bind="prefs.option">
-            <button type="button" data-value="A" data-i18n="optA"></button>
-            <button type="button" data-value="B" data-i18n="optB"></button>
-          </div>
-          <small class="hint" id="hillyHint"></small>
-        </div>
-        <div class="row">
-          <div class="field"><span class="lbl" data-i18n="ppg"></span>
-            <div class="seg" data-bind="prefs.ppg" data-num>
-              <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
-              <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
-            </div>
-          </div>
-          <div class="field"><span class="lbl" data-i18n="maxWeekly"></span>
-            <div class="inline">
-              <input type="number" min="0" max="20" class="w-s" data-bind="prefs.maxH" aria-label="hours"><span data-i18n="h"></span>
-              <input type="number" min="0" max="59" step="5" class="w-s" data-bind="prefs.maxM" aria-label="minutes"><span data-i18n="min"></span>
-            </div>
-          </div>
-        </div>
-        <div class="field" id="doublesField"><span class="lbl" data-i18n="doubles"></span>
-          <div class="seg" data-bind="prefs.doubles" data-num>
-            <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
-            <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
-          </div>
-          <small class="hint" data-i18n="doublesHint"></small>
         </div>
         <div class="field" id="daysField"><span class="lbl" data-i18n="days"></span>
           <div class="seg days" id="days">
@@ -170,11 +155,46 @@
           <small class="hint" data-i18n="daysHint"></small>
           <small class="hint" id="ppgNote"></small>
         </div>
+        <div class="field"><span class="lbl" data-i18n="ppg"></span>
+          <div class="seg" data-bind="prefs.ppg" data-num>
+            <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
+            <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
+          </div>
+        </div>
+        <div class="field" id="optionField"><span class="lbl" data-i18n="option"></span>
+          <div class="seg" data-bind="prefs.option">
+            <button type="button" data-value="A" data-i18n="optA"></button>
+            <button type="button" data-value="B" data-i18n="optB"></button>
+          </div>
+          <small class="hint" id="hillyHint"></small>
+        </div>
+        <div class="field" id="doublesField"><span class="lbl" data-i18n="doubles"></span>
+          <div class="seg" data-bind="prefs.doubles" data-num>
+            <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
+            <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
+          </div>
+          <small class="hint" data-i18n="doublesHint"></small>
+        </div>
+        <details class="fold-card" id="maxFold">
+          <summary><span data-i18n="maxWeekly"></span> <em class="opt" id="maxFoldVal"></em></summary>
+          <div class="inline">
+            <input type="number" min="0" max="20" class="w-s" data-bind="prefs.maxH" aria-label="hours"><span data-i18n="h"></span>
+            <input type="number" min="0" max="59" step="5" class="w-s" data-bind="prefs.maxM" aria-label="minutes"><span data-i18n="min"></span>
+          </div>
+          <small class="hint" data-i18n="maxHint"></small>
+        </details>
+      </section>
       </section>
 
       <div class="errors" id="errors"></div>
       <button type="button" class="btn-primary wide" id="buildBtn" data-i18n="build"></button>
+      <div class="wiz-nav" id="wizNav" hidden>
+        <button type="button" class="btn-clear" id="wizBack" data-i18n="back"></button>
+        <button type="button" class="btn-primary" id="wizNext" data-i18n="next"></button>
+      </div>
+      <button type="button" class="btn-clear wide" id="cancelEdit" data-i18n="cancelEdit" hidden></button>
       <button type="button" class="btn-clear wide" id="clearBtn" data-i18n="clearValues"></button>
+      </div>
       <p class="footer" data-i18n="footer"></p>
     </aside>
 

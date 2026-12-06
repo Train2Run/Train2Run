@@ -373,6 +373,92 @@ button:disabled { opacity: 0.4; cursor: default; }
 .tiny { font-size: 0.7rem; margin: 6px 0 0; }
 #printArea { display: none; }
 
+/* ===== UX: follow the plan (summary instead of the form) ===== */
+[hidden] { display: none !important; }
+.app.following { grid-template-columns: minmax(0, 1fr); max-width: 1000px; }
+.app.following .panel.setup { padding: 12px 16px; }
+.app.following .panel.result { position: static; max-height: none; overflow: visible; }
+.app.following .footer { margin: 10px 0 0; }
+.follow { margin-top: 10px; }
+.fw-main { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 14px; }
+.fw-goal { display: flex; flex-direction: column; min-width: 0; }
+.fw-goal strong { font-size: 1.05rem; }
+.fw-goal .muted { font-size: 0.85rem; }
+.fw-prob { margin-top: 10px; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
+.fw-prob > summary { display: flex; justify-content: space-between; align-items: center; gap: 10px; cursor: pointer; list-style: none; }
+.fw-prob > summary::-webkit-details-marker { display: none; }
+.fw-prob .prob-main { min-width: 0; gap: 10px; }
+.fw-prob .prob-pct { font-size: 1.7rem; min-width: 0; flex-shrink: 0; }
+.fw-prob .prob-label { font-size: 0.92rem; }
+.fw-more { color: var(--green-dark); font-weight: 700; font-size: 0.82rem; white-space: nowrap; }
+
+/* Folded blocks: same chevron everywhere */
+details.week > summary, .box.fold > summary, .rot-why > summary { cursor: pointer; list-style: none; }
+details.week > summary::-webkit-details-marker, .box.fold > summary::-webkit-details-marker, .rot-why > summary::-webkit-details-marker { display: none; }
+.week-head .title::before, .box.fold > summary::before, .rot-why > summary::before, .fw-more::after {
+  content: '›'; display: inline-block; width: 0.9em; font-weight: 800; transition: transform 0.15s;
+}
+.fw-more::after { width: auto; margin-left: 4px; }
+details.week[open] > .week-head .title::before, .box.fold[open] > summary::before, .rot-why[open] > summary::before, .fw-prob[open] .fw-more::after { transform: rotate(90deg); }
+details.week:not([open]) > .week-head { border-bottom: 0; }
+details.week > .week-head:hover { background: var(--grey-soft); }
+.box.fold ul { margin-top: 6px; }
+.rot-why { margin-top: 8px; }
+.rot-why > summary { font-size: 0.8rem; font-weight: 700; color: var(--green-dark); width: max-content; }
+
+/* Simplified form: optional marks, default start line, recent races, folded blocks */
+.opt { font-style: normal; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.prep-auto { margin: 2px 0 4px; font-size: 0.9rem; }
+.prep-auto .link { margin-left: 6px; }
+#prepFields { margin-top: 4px; }
+.row.races { flex-direction: column; align-items: flex-start; gap: 0; }
+.races .race-res { flex-direction: row; gap: 12px; }
+.race-add { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 6px 0; }
+.race-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.race-chip { border: 1px solid var(--green); background: var(--white); color: var(--green-dark); border-radius: 99px; padding: 5px 12px; font-weight: 700; font-size: 0.85rem; cursor: pointer; }
+.race-chip:hover { background: var(--green-soft); }
+.fold-card { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+.fold-card > summary { cursor: pointer; list-style: none; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); padding: 2px 0; }
+.fold-card > summary::-webkit-details-marker { display: none; }
+.fold-card > summary::before { content: '›'; display: inline-block; width: 0.9em; font-weight: 800; transition: transform 0.15s; }
+.fold-card[open] > summary::before { transform: rotate(90deg); }
+.fold-card > .hint { display: block; margin: 4px 0 2px; }
+.fold-card .inline { margin: 8px 0 4px; }
+
+/* Phone, creating a plan: one step per screen */
+.wiz-progress { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; }
+.wiz-bars { display: flex; gap: 4px; flex: 1; }
+.wiz-bars span { flex: 1; height: 5px; border-radius: 99px; background: var(--green-line); }
+.wiz-bars span.on { background: var(--green); }
+#setupForm.wizard .step-block:not(.cur) { display: none; }
+#setupForm.wizard:not([data-at="1"]) #myPlans { display: none !important; }
+#setupForm.wizard:not([data-at="3"]) #buildBtn, #setupForm.wizard:not([data-at="3"]) #clearBtn { display: none; }
+.app.wiz-later .panel.result { display: none; }
+.wiz-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 14px; }
+.wiz-nav .btn-primary { margin-left: auto; min-width: 140px; }
+#setupForm.wizard[data-at="3"] .wiz-nav { margin-top: 8px; }
+#setupForm.wizard[data-at="3"] #wizBack { width: 100%; }
+
+/* Tabs + "⋯" menu */
+.tabs-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 14px; }
+.tabs-row .tabs { margin-bottom: 0; min-width: 0; }
+.more { position: relative; flex-shrink: 0; }
+.more-btn { width: 42px; height: 38px; border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white); font-size: 1.25rem; font-weight: 800; line-height: 1; cursor: pointer; }
+.more-btn:hover, .more-btn[aria-expanded="true"] { background: var(--green-soft); border-color: var(--green); }
+.more-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column; min-width: 250px; padding: 4px;
+  background: var(--white); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14); }
+.more-menu button { text-align: left; background: none; border: 0; border-radius: var(--radius-small); padding: 9px 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.more-menu button:hover, .more-menu button:focus-visible { background: var(--green-soft); outline: none; }
+.more-menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
+.tool-note { margin: -6px 0 10px; }
+.tool-note:empty { display: none; }
+@media (max-width: 480px) {
+  .panel.result { padding: 14px 12px; }
+  .tabs-row { gap: 6px; }
+  .tabs-row .tabs { flex: 1 1 0; }
+  .tabs-row .tabs button { flex: 1 1 auto; min-width: 0; padding: 8px 6px; font-size: 0.82rem; }
+}
+
 /* F24: print — only the plan, as a clean list */
 @media print {
   @page { margin: 12mm; }

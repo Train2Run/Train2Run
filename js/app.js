@@ -98,7 +98,10 @@
       e.key = entryKey(e.race, e.profile, e.prefs, e.plan, e.journal);
     });
   }
-  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
+  function save() {
+    autoStore(false); // the plan followed is always in "My plans"
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
   var state = load();
   LANG = state.lang;
 
@@ -110,9 +113,14 @@
   }
 
   /* ---------- derived values ---------- */
+  /** Preparation: start date or duration typed by the runner; otherwise it starts next Monday (today if Monday). */
   function prepInfo() {
     var r = state.race;
-    return Plan.prep(r.date, r.prepMode === 'start' ? r.startDate : '', r.prepMode === 'weeks' ? r.weeks : '');
+    return Plan.prep(r.date, r.prepMode === 'start' ? r.startDate : r.prepMode === 'weeks' ? '' : defaultStart(), r.prepMode === 'weeks' ? r.weeks : '');
+  }
+  function defaultStart() {
+    var d = new Date(), wd = Plan.weekday(d);
+    return Plan.iso(Plan.addDays(d, wd ? 7 - wd : 0));
   }
   function targetSec() {
     var s = ((parseFloat(state.race.th) || 0) * 60 + (parseFloat(state.race.tm) || 0)) * 60 + (parseFloat(state.race.ts) || 0);
@@ -178,6 +186,8 @@
     $('#doublesField').style.display = state.profile.level === 'advanced' ? '' : 'none';
     renderPPGNote();
     renderPrep();
+    renderRaces();
+    renderFolds();
   }
   function renderPPGNote() {
     var short = ppgShortage(), el = $('#ppgNote');
@@ -244,21 +254,88 @@
     } else {
       sd.value = ''; wk.value = '';
     }
+    // Nothing typed: one line "Starts Mon 7 Dec · 13 weeks · Change" instead of the two fields.
+    var auto = !mode, el = $('#prepAuto'), d = fmtDate(defaultStart(), { weekday: 'short', day: 'numeric', month: 'short' });
+    $('#prepFields').hidden = auto && !prepOpen;
+    el.hidden = !auto;
+    if (auto) {
+      el.innerHTML = esc(!info ? t('prepAutoNoDate', { d: d }) : info.error ? t('prepAutoLate', { d: d }) : t('prepAuto', { d: d, n: info.weeks })) +
+        (prepOpen ? '' : ' <button type="button" class="link" data-action="prepChange">' + esc(t('change')) + '</button>');
+    }
   }
-  function renderProb() {
-    var el = $('#probCard'), info = prepInfo(), ts = targetSec(), b = best();
-    var head = '<h3>' + esc(t('probTitle')) + '</h3>';
-    if (!state.race.date || !ts || !info || info.error || !b) {
-      el.className = 'card prob';
-      el.innerHTML = head + '<p class="muted">' + esc(t('probFill')) + '</p>';
-      return;
-    }
+  var prepOpen = false; // "Change": the start date and duration fields are shown
+
+  /* ---------- Step 2: recent races (only those filled, "+ 10 km" to add one) and the folded blocks ---------- */
+  var RACES = ['5k', '10k', 'half', 'marathon'], raceShown = {};
+  function raceFilled(k) {
+    var p = state.profile, a = k === 'cooper' ? [p.halfCooper, p.cooper] : [p['t' + k], p['d' + k]];
+    return a.some(function (v) { return String(v === undefined || v === null ? '' : v).trim() !== ''; });
+  }
+  function renderRaces() {
+    var any = false, add = [];
+    RACES.concat('cooper').forEach(function (k) {
+      if (raceFilled(k)) raceShown[k] = true;
+      $('[data-race="' + k + '"]').hidden = !raceShown[k];
+      if (raceShown[k]) any = true;
+      else if (k !== 'cooper') add.push(k);
+    });
+    var h = add.length ? '<div class="race-chips"><span class="muted small">' + esc(t(any ? 'raceAddMore' : 'raceAddFirst')) + '</span>' +
+      add.map(function (k) { return '<button type="button" class="race-chip" data-add-race="' + k + '">+ ' + esc(t('d' + k)) + '</button>'; }).join('') + '</div>' : '';
+    if (!raceShown.cooper) h += '<button type="button" class="link small" data-add-race="cooper">' + esc(t('raceAddCooper')) + '</button>';
+    $('#raceAdd').innerHTML = h;
+    $('#timeHint').hidden = !any;
+  }
+  function addRace(k) {
+    raceShown[k] = true;
+    renderRaces();
+    var inp = $('[data-race="' + k + '"] input');
+    if (inp) inp.focus();
+  }
+  function renderFolds() {
+    var p = state.profile, n = ['age', 'weight', 'hrMax', 'hrLT1', 'hrLT2'].filter(function (k) { return String(p[k] || '').trim() !== ''; }).length;
+    $('#hrFoldCount').textContent = n ? t('foldFilled', { n: n }) : t('optional');
+    var m = maxWeekly();
+    $('#maxFoldVal').textContent = m ? Calc.fmtMinutes(m) : t('optional');
+  }
+
+  /* ---------- Creating a plan on a phone: one step per screen ---------- */
+  var wizStep = 1;
+  var STEP_ERR = { errRaceDate: 1, errTarget: 1, errPrep: 1, errStartAfterRace: 1, errResult: 2, errUnrealistic: 2, errDays: 3 };
+  var narrow = window.matchMedia ? window.matchMedia('(max-width: 960px)') : { matches: false };
+  function wizardOn() { return !state.plan && narrow.matches; }
+  function renderWizard() {
+    var on = wizardOn(), f = $('#setupForm');
+    f.classList.toggle('wizard', on);
+    f.setAttribute('data-at', on ? wizStep : '');
+    $('.app').classList.toggle('wiz-later', on && wizStep > 1); // steps 2–3: no empty result panel below
+    $all('.step-block').forEach(function (b) { b.classList.toggle('cur', +b.getAttribute('data-step') === wizStep); });
+    $('#wizNav').hidden = !on;
+    $('#wizProgress').hidden = !on;
+    if (!on) return;
+    $('#wizBack').hidden = wizStep === 1;
+    $('#wizNext').hidden = wizStep === 3;
+    $('#wizProgress').innerHTML = '<div class="wiz-bars">' + [1, 2, 3].map(function (i) { return '<span class="' + (i <= wizStep ? 'on' : '') + '"></span>'; }).join('') +
+      '</div><span class="muted small">' + esc(t('stepOf', { i: wizStep, n: 3 })) + '</span>';
+  }
+  function wizGo(step) {
+    wizStep = Math.max(1, Math.min(3, step));
+    renderWizard();
+    window.scrollTo(0, 0);
+  }
+  /** "Next": the step's own errors only (the others come later). */
+  function wizNext() {
+    state.errors = validate().filter(function (e) { return STEP_ERR[e[0]] === wizStep; });
+    renderErrors();
+    if (state.errors.length) { $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    wizGo(wizStep + 1);
+  }
+  /** F10 success probability, in parts: shown in the form (#probCard) and in the summary when following the plan.
+   *  { color, main (pct + label), body (steps, targets, note), msg (when it can't be computed) } */
+  function probView() {
+    var info = prepInfo(), ts = targetSec(), b = best();
+    if (!state.race.date || !ts || !info || info.error || !b) return { color: '', msg: '<p class="muted">' + esc(t('probFill')) + '</p>' };
     var bad = unrealistic();
-    if (bad) {
-      el.className = 'card prob t-orange';
-      el.innerHTML = head + '<p>' + esc(t('errUnrealistic', { t: Calc.fmtTime(ts), p: Calc.fmtTime(bad) })) + '</p>';
-      return;
-    }
+    if (bad) return { color: 'orange', msg: '<p>' + esc(t('errUnrealistic', { t: Calc.fmtTime(ts), p: Calc.fmtTime(bad) })) + '</p>' };
     // F23: after a re-test, start from it; only the rest of the expected gain is still to come.
     var rt = lastRetest(), done = 0;
     if (rt && rt.date >= info.startDate && rt.date < state.race.date) done = Plan.daysBetween(Plan.toDate(info.startDate), Plan.toDate(rt.date)) / 7;
@@ -267,19 +344,76 @@
       vdot: rt ? rt.vdot : b.used.vdot, weeks: info.weeks, weeksDone: done, runs: state.prefs.runs, level: state.profile.level,
       refKey: rt ? rt.key : b.used.key });
     var left = Math.max(0, Math.round(info.weeks - done));
-    var color = r.tier <= 1 ? 'green' : r.tier <= 3 ? 'orange' : 'red';
-    el.className = 'card prob t-' + color;
-    el.innerHTML = head +
-      '<div class="prob-main"><div class="prob-pct">' + r.pct + '%</div><div class="prob-label">' + esc(t('tier' + r.tier)) + '</div></div>' +
-      '<div class="prob-steps"><span>' + esc(rt ? t('probRetest', { d: fmtShort(rt.date) }) : t('probToday')) + ' <b>' + Calc.fmtTime(r.today) + '</b></span><span class="arrow">→</span>' +
-      '<span>' + esc(t('probAfter', { n: left })) + ' <b>' + Calc.fmtTime(r.projected) + '</b></span><span class="arrow">→</span>' +
-      '<span>' + esc(t('probGoal')) + ' <b>' + Calc.fmtTime(ts) + '</b></span></div>' +
-      '<div class="prob-targets"><span>' + esc(t('probSafe')) + ' <b>' + Calc.fmtTime(r.safe) + '</b></span>' +
-      '<span>' + esc(t('probDream')) + ' <b>' + Calc.fmtTime(r.dream) + '</b></span></div>' +
-      '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + ' · ' +
-      esc(t('probSpread', { s: num(r.sd * 100, 1) })) +
-      (r.bias ? ' · ' + esc(t('probMarBias', { b: num(r.bias * 100) })) : '') +
-      ' · ' + esc(t('probNote')) + '</p>';
+    return {
+      color: r.tier <= 1 ? 'green' : r.tier <= 3 ? 'orange' : 'red',
+      main: '<div class="prob-pct">' + r.pct + '%</div><div class="prob-label">' + esc(t('tier' + r.tier)) + '</div>',
+      body: '<div class="prob-steps"><span>' + esc(rt ? t('probRetest', { d: fmtShort(rt.date) }) : t('probToday')) + ' <b>' + Calc.fmtTime(r.today) + '</b></span><span class="arrow">→</span>' +
+        '<span>' + esc(t('probAfter', { n: left })) + ' <b>' + Calc.fmtTime(r.projected) + '</b></span><span class="arrow">→</span>' +
+        '<span>' + esc(t('probGoal')) + ' <b>' + Calc.fmtTime(ts) + '</b></span></div>' +
+        '<div class="prob-targets"><span>' + esc(t('probSafe')) + ' <b>' + Calc.fmtTime(r.safe) + '</b></span>' +
+        '<span>' + esc(t('probDream')) + ' <b>' + Calc.fmtTime(r.dream) + '</b></span></div>' +
+        '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + ' · ' +
+        esc(t('probSpread', { s: num(r.sd * 100, 1) })) +
+        (r.bias ? ' · ' + esc(t('probMarBias', { b: num(r.bias * 100) })) : '') +
+        ' · ' + esc(t('probNote')) + '</p>'
+    };
+  }
+  function renderProb() {
+    var v = probView(), el = $('#probCard');
+    el.className = 'card prob' + (v.color ? ' t-' + v.color : '');
+    el.innerHTML = '<h3>' + esc(t('probTitle')) + '</h3>' + (v.msg || '<div class="prob-main">' + v.main + '</div>' + v.body);
+    renderFollow();
+  }
+
+  /* ---------- UX: create the plan (form) / follow the plan (summary + plan) ---------- */
+  var editing = !state.plan; // the form is open: no plan yet, or "Edit my plan"
+  var editSnap = null;        // inputs before "Edit my plan", given back by "Cancel"
+  function following() { return !!state.plan && !editing; }
+  /** Summary shown instead of the form while following the plan: goal, chances (details on tap), "Edit my plan". */
+  function renderFollow() {
+    var el = $('#followCard');
+    if (!following()) { el.hidden = true; el.innerHTML = ''; return; }
+    var r = state.race, ts = targetSec(), v = probView(), info = prepInfo();
+    var bits = [t('d' + r.distance)];
+    if (r.date) bits.push(fmtDate(r.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }));
+    if (ts) bits.push(t('followTarget', { t: Calc.fmtTime(ts) }));
+    if (info && info.weeks) bits.push(t('followWeeks', { n: info.weeks }));
+    el.hidden = false;
+    el.innerHTML = '<div class="fw-main"><div class="fw-goal"><strong>' + esc(r.name || t('d' + r.distance)) + '</strong>' +
+      '<span class="muted">' + esc(bits.join(' · ')) + '</span></div>' +
+      '<button type="button" class="btn-outline small" data-action="edit">' + esc(t('editPlan')) + '</button></div>' +
+      (v.main
+        ? '<details class="prob fw-prob t-' + v.color + '"><summary><span class="prob-main">' + v.main + '</span><span class="fw-more">' + esc(t('followChances')) + '</span></summary>' + v.body + '</details>'
+        : '');
+  }
+  /** Form or summary, and the form's buttons: "Build my plan" first, then "Update my plan" + "Cancel". */
+  function renderLayout() {
+    var f = following();
+    $('.app').classList.toggle('following', f);
+    $('#setupForm').hidden = f;
+    $('#buildBtn').textContent = t(state.plan ? 'updatePlan' : 'build');
+    $('#cancelEdit').hidden = !(state.plan && editing);
+    $('#clearBtn').hidden = !!state.plan; // with a plan: "New plan" in the ⋯ menu
+    renderFollow();
+    renderSaved();
+    renderWizard();
+  }
+  function startEdit() {
+    editSnap = clone({ race: state.race, profile: state.profile, prefs: state.prefs });
+    editing = true;
+    renderLayout();
+    renderResult();
+    $('.setup').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function cancelEdit() {
+    if (editSnap) { state.race = editSnap.race; state.profile = editSnap.profile; state.prefs = editSnap.prefs; }
+    editSnap = null;
+    editing = false;
+    state.errors = [];
+    state.daysAsk = false;
+    save();
+    renderAll();
+    window.scrollTo(0, 0);
   }
   function renderErrors() {
     var el = $('#errors');
@@ -296,7 +430,7 @@
     if (!targetSec()) errs.push(['errTarget']);
     var bad = unrealistic();
     if (bad) errs.push(['errUnrealistic', { t: Calc.fmtTime(targetSec()), p: Calc.fmtTime(bad) }]);
-    if (!info) errs.push(['errPrep']);
+    if (!info) { if (state.race.prepMode) errs.push(['errPrep']); } // default start: the missing race date is enough
     else if (info.error) errs.push(['errStartAfterRace']);
     if (!best()) errs.push(['errResult']);
     var nd = state.prefs.days.filter(Boolean).length;
@@ -311,6 +445,8 @@
       return;
     }
     if (!state.errors.length) {
+      // The default start ("next Monday") is fixed into the plan, so a later rebuild keeps the same start.
+      if (!state.race.prepMode) { state.race.startDate = defaultStart(); state.race.weeks = ''; state.race.prepMode = 'start'; }
       var plan = makePlan();
       if (plan.error === 'notEnoughDays') state.errors.push(['errDays', { n: plan.need }]);
       else if (plan.error) state.errors.push(['errStartAfterRace']);
@@ -320,10 +456,24 @@
         state.tab = 'plan';
       }
     }
+    var wasEditing = editing, edited = !!editSnap;
+    if (state.errors.length) editing = true; // show the form, where the errors are
+    else {
+      editing = false; editSnap = null;
+      if (edited) autoStore(true); // "Edit my plan": the same entry of "My plans" follows the new inputs
+    }
     save();
     renderErrors();
+    renderLayout();
     renderResult();
-    if (!state.errors.length && window.innerWidth <= 960) $('#result').scrollIntoView({ behavior: 'smooth' });
+    if (!state.errors.length && wasEditing) window.scrollTo(0, 0); // the plan, under the summary
+    else if (state.errors.length && wizardOn()) {
+      // Phone, step by step: back to the first step with an error
+      var first = Math.min.apply(null, state.errors.map(function (e) { return STEP_ERR[e[0]] || 3; }));
+      wizGo(first);
+      $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    else if (state.errors.length && !wasEditing) $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
   /** Rebuild after a change made in the result panel (V3 actions): stay on the same tab. */
   function rebuild() {
@@ -386,18 +536,17 @@
     e.journal = clone(state.journal);
     e.savedAt = Date.now(); e.key = snapshotKey();
   }
-  function savePlan() {
-    if (!state.plan) return;
-    var e = currentEntry();
-    if (!e || goalOf(e.race) !== goalOf(state.race)) {
-      e = { id: 'p' + Date.now().toString(36) };
-      state.saved.unshift(e);
-    }
-    storeEntry(e);
+  /** Every plan is kept in "My plans" by itself (no Save button): one entry per goal (name, date, distance).
+   *  sameEntry: the open plan was just edited, so its entry follows it even if the goal changed. */
+  function autoStore(sameEntry) {
+    if (!state.plan || editing) return;
+    var g = goalOf(state.race), e = currentEntry();
+    if (e && !sameEntry && goalOf(e.race) !== g) e = null;
+    if (!e) e = state.saved.filter(function (x) { return goalOf(x.race) === g; })[0] || null;
+    if (!e) { e = { id: 'p' + Date.now().toString(36) }; state.saved.unshift(e); }
     state.currentId = e.id;
-    save();
-    renderSaved();
-    renderResult();
+    if (e.key === snapshotKey() && goalOf(e.race) === g) syncEntry(); // same plan: feedback, check-ins, moves, times
+    else storeEntry(e);
   }
   function openPlan(id) {
     var e = state.saved.filter(function (x) { return x.id === id; })[0];
@@ -407,10 +556,12 @@
       state.plan = clone(e.plan); state.planKey = e.planKey; state.feedback = clone(e.feedback || {});
       state.journal = withJournal(clone(e.journal));
       state.currentId = e.id; state.errors = []; state.tab = 'plan'; state.calMonth = '';
+      editing = false; editSnap = null;
       applyMoves(state.plan);
       refreshStalePlan();
       save();
       renderAll();
+      window.scrollTo(0, 0);
     }
     if (state.plan && !isSaved() && state.currentId !== id) {
       confirmBox(t('confirmOpenTitle'), t('confirmOpenText', { n: entryName(e) }), t('openAnyway'), go);
@@ -427,18 +578,31 @@
       renderResult();
     }, true);
   }
+  /** "My plans" in the form before a plan exists; with a plan, in the ⋯ menu (plansModal). */
   function renderSaved() {
     var el = $('#myPlans');
-    if (!state.saved.length) { el.innerHTML = ''; el.style.display = 'none'; return; }
+    if (!state.saved.length || state.plan) { el.innerHTML = ''; el.style.display = 'none'; return; }
     el.style.display = '';
-    el.innerHTML = '<h3>' + esc(t('myPlans')) + '</h3><ul class="plans">' + state.saved.map(function (e) {
+    el.innerHTML = '<h3>' + esc(t('myPlans')) + '</h3>' + plansListHtml();
+  }
+  function plansModal() {
+    showModal('<h3 id="modalTitle">' + esc(t('myPlans')) + '</h3>' + (state.saved.length ? plansListHtml() : '<p class="muted">' + esc(t('noPlans')) + '</p>') +
+      '<div class="modal-actions"><button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>', function (e) {
+      var o = e.target.closest('[data-open-plan]'), d = e.target.closest('[data-del-plan]');
+      if (o) { closeModal(); openPlan(o.getAttribute('data-open-plan')); }
+      else if (d) { closeModal(); deletePlan(d.getAttribute('data-del-plan')); }
+    });
+  }
+  function plansListHtml() {
+    return '<ul class="plans">' + state.saved.map(function (e) {
       var r = e.race, ts = ((parseFloat(r.th) || 0) * 60 + (parseFloat(r.tm) || 0)) * 60 + (parseFloat(r.ts) || 0);
       var cur = e.id === state.currentId;
       return '<li class="' + (cur ? 'cur' : '') + '"><div class="p-main"><b>' + esc(entryName(e)) + '</b>' + (cur ? ' <span class="pill">' + esc(t('currentPlan')) + '</span>' : '') +
         '<span class="muted">' + esc(t('d' + r.distance)) + (ts ? ' · ' + Calc.fmtTime(ts) : '') + (r.date ? ' · ' + esc(fmtDate(r.date)) : '') +
         ' · ' + esc(t('savedOn', { d: fmtDate(Plan.iso(new Date(e.savedAt))) })) + '</span></div>' +
-        '<div class="p-act">' + (cur ? '' : '<button type="button" class="link" data-open-plan="' + esc(e.id) + '">' + esc(t('openPlan')) + '</button>') +
-        '<button type="button" class="link danger" data-del-plan="' + esc(e.id) + '">' + esc(t('deletePlan')) + '</button></div></li>';
+        // The plan on screen is saved by itself: it can't be deleted here (leave it with "New plan" first)
+        '<div class="p-act">' + (cur && state.plan ? '' : '<button type="button" class="link" data-open-plan="' + esc(e.id) + '">' + esc(t('openPlan')) + '</button>' +
+        '<button type="button" class="link danger" data-del-plan="' + esc(e.id) + '">' + esc(t('deletePlan')) + '</button>') + '</div></li>';
     }).join('') + '</ul>';
   }
 
@@ -449,9 +613,26 @@
       fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next;
       Object.keys(state).forEach(function (k) { delete state[k]; });
       merge(state, fresh);
+      editing = true; editSnap = null; wizStep = 1; prepOpen = false; raceShown = {};
       save();
       renderAll();
+      window.scrollTo(0, 0);
     }, true);
+  }
+  /** "New plan" (⋯ menu): the plan followed stays in "My plans"; same runner and training week, new goal. */
+  function newPlan() {
+    confirmBox(t('confirmNewTitle'), t('confirmNewText'), t('newOk'), function () {
+      autoStore(false);
+      var fresh = clone(DEFAULT);
+      fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next;
+      fresh.profile = clone(state.profile); fresh.prefs = clone(state.prefs); fresh.prefs.rotation = 0;
+      Object.keys(state).forEach(function (k) { delete state[k]; });
+      merge(state, fresh);
+      editing = true; editSnap = null; uiOpen = {}; wizStep = 1; prepOpen = false;
+      save();
+      renderAll();
+      window.scrollTo(0, 0);
+    });
   }
 
   /* ---------- dialogs ---------- */
@@ -492,17 +673,9 @@
     var scroll = el.scrollTop;
     var tabs = [['plan', 'tabPlan'], ['cal', 'tabCal'], ['paces', 'tabPaces'], ['track', 'tabTrack']];
     if (!tabs.some(function (x) { return x[0] === state.tab; })) state.tab = 'plan';
-    var html = '<div class="tabs">' + tabs.map(function (x) {
+    var html = '<div class="tabs-row"><div class="tabs">' + tabs.map(function (x) {
       return '<button type="button" data-tab="' + x[0] + '" class="' + (state.tab === x[0] ? 'on' : '') + '">' + esc(t(x[1])) + '</button>';
-    }).join('') + '</div>';
-    var saved = isSaved();
-    html += '<div class="toolbar"><button type="button" class="' + (saved ? 'btn-saved' : 'btn-outline') + ' small" data-action="save">' +
-      esc(t(saved ? 'savedPlan' : 'savePlan')) + '</button>' +
-      '<button type="button" class="btn-outline small" data-action="ics">' + esc(t('exportIcs')) + '</button>' +
-      '<button type="button" class="btn-outline small" data-action="print">' + esc(t('print')) + '</button>' +
-      '<button type="button" class="btn-outline small" data-action="export">' + esc(t('exportFile')) + '</button>' +
-      '<button type="button" class="btn-outline small" data-action="import">' + esc(t('importFile')) + '</button>' +
-      '<span class="muted small" id="toolNote"></span></div>';
+    }).join('') + '</div>' + moreMenuHtml() + '</div><p class="muted small tool-note" id="toolNote"></p>';
     html += '<div id="outdated"></div>';
     if (state.tab !== 'paces') html += checkHtml(state.plan, true) + adviceHtml(state.plan);
     html += state.tab === 'paces' ? pacesHtml() : state.tab === 'cal' ? calHtml(state.plan) : state.tab === 'track' ? trackHtml(state.plan) : planHtml(state.plan);
@@ -512,6 +685,24 @@
     renderOutdated();
     if (state.tab === 'paces') retestForm();
     fillOutfits(); // V4: outfit blocks need the forecast
+  }
+
+  /** "⋯" menu: everything that isn't following the plan day to day (plans are saved by themselves). */
+  function moreMenuHtml() {
+    var items = [['plans', t('myPlans') + (state.saved.length ? ' (' + state.saved.length + ')' : '')], ['ics', t('exportIcs')], ['print', t('print')],
+      ['export', t('exportFile')], ['import', t('importFile')], ['new', t('newPlan')]];
+    return '<div class="more"><button type="button" class="more-btn" data-action="more" aria-haspopup="true" aria-expanded="false" aria-label="' + esc(t('more')) + '" title="' + esc(t('more')) + '">⋯</button>' +
+      '<div class="more-menu" role="menu" hidden>' + items.map(function (x) {
+        return (x[0] === 'new' ? '<hr>' : '') + '<button type="button" role="menuitem" data-action="' + x[0] + '">' + esc(x[1]) + '</button>';
+      }).join('') + '</div></div>';
+  }
+  function toggleMore(open) {
+    var m = $('#result .more-menu'), b = $('#result .more-btn');
+    if (!m) return;
+    if (open === undefined) open = m.hidden;
+    m.hidden = !open;
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { var first = m.querySelector('button'); if (first) first.focus(); }
   }
 
   /* ---------- session names (calendar, .ics, advice) ---------- */
@@ -1269,7 +1460,8 @@
   function renderOutdated() {
     var el = $('#outdated');
     if (!el) return;
-    var msg = !state.plan ? '' : state.planKey !== inputsKey() ? t('outdated') : state.plan.model !== Plan.MODEL ? t('outdatedModel') : '';
+    // While editing, "Update my plan" in the form already says it; following the plan, it only shows for older data.
+    var msg = !state.plan ? '' : state.planKey !== inputsKey() ? (editing ? '' : t('outdated')) : state.plan.model !== Plan.MODEL ? t('outdatedModel') : '';
     el.innerHTML = msg
       ? '<div class="box warn">' + esc(msg) + ' <button type="button" class="btn-ghost" data-action="build">' + esc(t('rebuild')) + '</button></div>'
       : '';
@@ -1283,8 +1475,7 @@
       '</span><span class="muted">' + esc(t('totalTime', { t: Calc.fmtMinutes(total) })) + '</span></div>';
 
     h += rotationHtml(plan);
-    var warns = [];
-    if (plan.moved && !(plan.rotation && plan.rotation.index)) warns.push(t('w_moved'));
+    var warns = []; // (sessions moved onto the runner's days: no banner, the plan just shows them there)
     plan.warnings.forEach(function (w) {
       if (w.code === 'daysRules') warns.push(t('w_daysRules', { rules: w.rules.map(function (r) { return t('rule_' + r); }).join(', ') }));
       else if (w.code === 'maxBelowTemplate') warns.push(t('w_maxBelowTemplate', { min: Calc.fmtMinutes(w.min) }));
@@ -1297,8 +1488,17 @@
     if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) h += '<div class="box ok">' + esc(t('hillyPlan')) + '</div>';
     h += loadHtml(plan);
 
-    plan.weeks.forEach(function (w) { h += weekHtml(w); });
+    // This week and the next are open; the others are folded (open on tap, kept open while the page lives).
+    var today = todayIso(), cur = 0;
+    while (cur < plan.weeks.length - 1 && plan.weeks[cur].end < today) cur++;
+    plan.weeks.forEach(function (w, i) { h += weekHtml(w, i === cur || i === cur + 1); });
     return h;
+  }
+  /** Folded blocks (weeks, load, rotation hint): open by default or as the runner left them. */
+  var uiOpen = {};
+  function keepOpen(key, byDefault) {
+    var o = uiOpen[key] === undefined ? byDefault : uiOpen[key];
+    return ' data-keep="' + esc(key) + '"' + (o ? ' open' : '');
   }
 
   /** Week pattern of the general phase + "Another rotation" (all offered weeks respect the method's spacing rules). */
@@ -1323,7 +1523,8 @@
         (r.index ? '<button type="button" class="link small" data-rotate="first">' + esc(t('rotBack')) + '</button>' : '') + '</div>'
       : '<p class="muted small">' + esc(t('rotNone')) + '</p>';
     return '<div class="rot"><div class="rot-head"><strong>' + esc(t('rotTitle')) + '</strong></div><div class="wk">' + cells + '</div>' + nav +
-      '<p class="muted small rot-hint">' + esc(t('rotHint')) + (Object.keys(ppg).length ? ' ' + esc(t('rotPpg')) : '') + '</p></div>';
+      '<details class="rot-why"' + keepOpen('rotWhy', false) + '><summary>' + esc(t('rotWhy')) + '</summary>' +
+      '<p class="muted small rot-hint">' + esc(t('rotHint')) + (Object.keys(ppg).length ? ' ' + esc(t('rotPpg')) : '') + '</p></details></div>';
   }
 
   function dec(s) { return LANG === 'fr' ? s.replace('.', ',') : s; }
@@ -1342,18 +1543,19 @@
     if (st.taper !== null) items.push(t('loadTaper', { v: Math.round(st.taper * 100), max: Math.round(Plan.LOAD.taperMax * 100) }));
     var adapted = plan.weeks.reduce(function (a, w) { return a + w.sessions.filter(function (s) { return s.adapted; }).length; }, 0);
     if (adapted) items.push(t('loadAdapted', { n: adapted }));
-    return '<div class="box ' + (bad ? 'warn' : 'ok') + '"><strong>' + esc(t(bad ? 'loadTitleBad' : 'loadTitle')) + '</strong>' +
-      '<ul>' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
+    // One line; the figures on tap (open by default when something is off).
+    return '<details class="box fold ' + (bad ? 'warn' : 'ok') + '"' + keepOpen('load', bad) + '><summary><strong>' + esc(t(bad ? 'loadTitleBad' : 'loadTitle')) + '</strong></summary>' +
+      '<ul>' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
   }
 
-  function weekHtml(w) {
+  function weekHtml(w, open) {
     var change = typeof w.loadChange === 'number' ? ' (' + pct(w.loadChange) + ')' : '';
-    var h = '<div class="week"><div class="week-head"><div><span class="title">' + esc(t('week', { n: w.index })) + '</span>' +
+    var h = '<details class="week"' + keepOpen('w' + w.index + '|' + w.start, open) + '><summary class="week-head"><div><span class="title">' + esc(t('week', { n: w.index })) + '</span>' +
       '<span class="dates">' + esc(fmtShort(w.firstDay)) + ' – ' + esc(fmtShort(w.end)) + '</span></div>' +
       '<span class="phase phase-' + w.phase + '">' + esc(t('phase_' + w.phase)) + '</span>' +
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
-      '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></div>';
+      '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
     var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
     for (var o = 0; o < 7; o++) {
       var d = Plan.addDays(start, o);
@@ -1375,7 +1577,7 @@
           esc(Calc.fmtMinutes(s.dur)) + '</span></summary><div class="detail">' + detailHtml(s) + '</div></details>';
       });
     }
-    return h + '</div>';
+    return h + '</details>';
   }
 
   function shortText(s) {
@@ -1665,8 +1867,6 @@
     renderControls();
     renderProb();
     renderOutdated();
-    var b = $('#result [data-action="save"]');
-    if (b) { var ok = isSaved(); b.className = (ok ? 'btn-saved' : 'btn-outline') + ' small'; b.textContent = t(ok ? 'savedPlan' : 'savePlan'); }
   }
   function bind() {
     $all('input[data-bind]').forEach(function (el) {
@@ -1717,12 +1917,42 @@
       state.prefs.ppgMode = '';
       changed();
     });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      var m = $('#result .more-menu');
+      if (m && !m.hidden) { toggleMore(false); $('#result .more-btn').focus(); return; }
+      closeModal();
+    });
+    document.addEventListener('click', function (e) { if (!e.target.closest('.more')) toggleMore(false); });
+    // Folded blocks remember how the runner left them ('toggle' doesn't bubble: capture)
+    $('#result').addEventListener('toggle', function (e) {
+      var k = e.target.getAttribute && e.target.getAttribute('data-keep');
+      if (k) uiOpen[k] = e.target.open;
+    }, true);
+    $('#followCard').addEventListener('click', function (e) { if (e.target.closest('[data-action="edit"]')) startEdit(); });
+    $('#cancelEdit').addEventListener('click', cancelEdit);
+    $('#raceAdd').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-add-race]');
+      if (b) addRace(b.getAttribute('data-add-race'));
+    });
+    $('#prepAuto').addEventListener('click', function (e) {
+      if (!e.target.closest('[data-action="prepChange"]')) return;
+      prepOpen = true;
+      renderPrep();
+      $('#startDate').focus();
+    });
+    $('#wizNext').addEventListener('click', wizNext);
+    $('#wizBack').addEventListener('click', function () { state.errors = []; renderErrors(); wizGo(wizStep - 1); });
+    if (narrow.addEventListener) narrow.addEventListener('change', renderWizard);
+    else if (narrow.addListener) narrow.addListener(renderWizard);
     $('#result').addEventListener('click', function (e) {
       var tab = e.target.closest('[data-tab]');
       if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); return; }
       if (e.target.closest('[data-action="build"]')) { build(); return; }
-      if (e.target.closest('[data-action="save"]')) { savePlan(); return; }
+      if (e.target.closest('[data-action="more"]')) { toggleMore(); return; }
+      if (e.target.closest('.more-menu')) toggleMore(false);
+      if (e.target.closest('[data-action="plans"]')) { plansModal(); return; }
+      if (e.target.closest('[data-action="new"]')) { newPlan(); return; }
       var rot = e.target.closest('[data-rotate]');
       if (rot && state.plan && state.plan.rotation) {
         var r = state.plan.rotation, to = rot.getAttribute('data-rotate');
@@ -1784,7 +2014,7 @@
     renderControls();
     renderProb();
     renderErrors();
-    renderSaved();
+    renderLayout();
     renderResult();
   }
 
