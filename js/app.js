@@ -740,11 +740,14 @@
   /* ---------- V4: next run — time slot, move, outfit for the slot, fuel ---------- */
   var DRESS_URL = 'https://dress2run.github.io/dress2run/', FUEL_URL = 'https://fuel2run.github.io/Fuel2Run/';
   var GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search', FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+  // Town name for my position (free, no key, made to be called from the browser with its own position)
+  var TOWN_URL = 'https://api.bigdatacloud.net/data/reverse-geocode-client';
   var RUN_TYPES = ['E', 'L', 'T', 'X', 'RP', 'SPR', 'RACE'], HARD = ['T', 'X', 'RP', 'RACE'];
   var USUAL = [['nrMorning', '07:00'], ['nrNoon', '12:00'], ['nrEvening', '18:00']];
   var FUEL_STRONG_MIN = 60; // F28: the fuel button is always there, highlighted beyond 1 h
   var wx = { key: '', data: null, at: 0, err: '', busy: '' }; // forecast cache (this visit only)
   var herePos = null;  // "my location": this visit only, never saved
+  var locating = false; // waiting for the browser's position
   var nrPick = 0;      // which upcoming session the card shows
 
   function isRun(s) { return RUN_TYPES.indexOf(s.type) >= 0; }
@@ -876,7 +879,7 @@
     var warn = spacingWarn(s);
     if (warn) h += '<div class="box warn small">' + esc(warn) + '</div>';
     if (inCard || inForecast(s)) {
-      h += '<div class="nr-outfit" data-outfit="' + esc(id) + '">' + outfitHtml(s) + '</div>' + ctaHtml(s);
+      h += outfitFuelHtml(s);
     }
     return h + '</div>';
   }
@@ -914,21 +917,33 @@
     });
     return q;
   }
-  /** The two ways out of the card: outfit (Dress2Run, always plain) then fuel (Fuel2Run, highlighted beyond 1 h). */
-  function ctaHtml(s) {
-    var strong = fuelStrong(s);
-    return '<div class="nr-cta">' +
-      '<a class="btn-outline nr-go" data-dress="' + esc(Track.sid(s)) + '" href="' + esc(dressHref(s)) + '" target="_blank" rel="noopener">' +
-      icon('longSleeve') + '<span>' + esc(t('nrDress')) + '</span>' + icon('external') + '</a>' +
-      '<a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-go nr-fuel" data-fuel="' + esc(Track.sid(s)) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
-      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a></div>' +
-      (strong ? '' : '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>');
+  /** Outfit and fuel, on a grid: outfit block | Dress2Run button, then drink tip | Fuel2Run button
+   *  (one column on a narrow screen). Dress2Run is always plain; Fuel2Run is highlighted beyond 1 h. */
+  function outfitFuelHtml(s) {
+    var id = Track.sid(s), strong = fuelStrong(s);
+    return '<div class="nr-grid">' +
+      '<div class="nr-outfit" data-outfit="' + esc(id) + '">' + outfitHtml(s) + '</div>' + dressBtnHtml(s) +
+      (strong ? '' : '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>') +
+      '<a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-go nr-fuel" data-fuel="' + esc(id) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
+      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a></div>';
   }
-  /** City chosen in the card → that city; otherwise Dress2Run asks the browser for my location itself
-   *  (here=1: the position never travels in the link). */
+  /** Outfit button. No place yet: "Prepare my outfit" takes my position and shows the outfit right here in the card.
+   *  Once the outfit is shown: "Open in Dress2Run" (new tab, same place and slot). */
+  function dressBtnHtml(s) {
+    var id = esc(Track.sid(s));
+    if (!place() && navigator.geolocation) {
+      return '<button type="button" class="btn-outline nr-go nr-dress" data-dress="' + id + '" data-nr-here' + (locating ? ' disabled' : '') + '>' +
+        icon('longSleeve') + '<span>' + esc(t(locating ? 'nrLocating' : 'nrDress')) + '</span></button>';
+    }
+    return '<a class="btn-outline nr-go nr-dress" data-dress="' + id + '" href="' + esc(dressHref(s)) + '" target="_blank" rel="noopener">' +
+      icon('longSleeve') + '<span>' + esc(t(place() ? 'nrDressOpen' : 'nrDress')) + '</span>' + icon('external') + '</a>';
+  }
+  /** City chosen in the card (or the town found for my position) → that city;
+   *  otherwise Dress2Run asks the browser for my location itself (here=1: the position never travels in the link). */
   function dressHref(s) {
     var q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]].concat(sessionParams(s));
-    q.push(state.next.city && !herePos ? ['city', state.next.city.name] : ['here', 1]);
+    var p = place();
+    q.push(p && p.name ? ['city', p.name] : ['here', 1]);
     q.push(['lang', LANG]);
     return DRESS_URL + '#' + q.map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&');
   }
@@ -944,7 +959,7 @@
   }
   function place() { return herePos || state.next.city; }
   function placeKey(p) { return p ? p.latitude.toFixed(2) + ',' + p.longitude.toFixed(2) : ''; }
-  function placeLabel(p) { return p.isHere ? t('nrHereName') : p.name; }
+  function placeLabel(p) { return p.isHere ? (p.name ? t('nrHereCity', { c: p.name }) : t('nrHereName')) : p.name; }
   function outfitHtml(s) {
     var p = place(), tx = Outfit.TEXT[LANG === 'en' ? 'en' : 'fr'];
     if (!p) {
@@ -990,9 +1005,9 @@
       var s = Track.find(state.plan, a.getAttribute('data-fuel'));
       if (s) a.href = fuelHref(s);
     });
-    $all('a[data-dress]').forEach(function (a) {
-      var s = Track.find(state.plan, a.getAttribute('data-dress'));
-      if (s) a.href = dressHref(s);
+    $all('[data-dress]').forEach(function (el) {
+      var s = Track.find(state.plan, el.getAttribute('data-dress'));
+      if (s) el.outerHTML = dressBtnHtml(s);
     });
     loadWeather();
   }
@@ -1034,13 +1049,24 @@
       fillOutfits();
     });
   }
+  /** My position (this visit only, never saved), then the name of its town to show in the card. */
   function useHere() {
-    if (!navigator.geolocation) return;
+    if (!navigator.geolocation || locating) return;
+    locating = true;
+    fillOutfits();
     navigator.geolocation.getCurrentPosition(function (pos) {
-      herePos = { isHere: true, latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+      locating = false;
+      var here = herePos = { isHere: true, name: '', latitude: pos.coords.latitude, longitude: pos.coords.longitude };
       wx = { key: '', data: null, at: 0, err: '', busy: '' };
       fillOutfits();
+      getJson(TOWN_URL + '?latitude=' + here.latitude + '&longitude=' + here.longitude + '&localityLanguage=' + LANG, function (err, d) {
+        var name = !err && d && (d.city || d.locality);
+        if (!name || herePos !== here) return; // no name: "Your location" stays
+        here.name = String(name).slice(0, 60);
+        fillOutfits();
+      });
     }, function () {
+      locating = false;
       wx = { key: '', data: null, at: 0, err: 'geo', busy: '' };
       fillOutfits();
     }, { timeout: 15000, maximumAge: 5 * 60 * 1000 });
