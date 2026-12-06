@@ -43,6 +43,8 @@ input[type=text], input[type=number], input[type=date] {
   padding: 7px 9px; min-height: 36px; width: 100%;
 }
 input:focus { outline: 2px solid var(--green-line); border-color: var(--green); }
+/* Example values in empty fields: lighter than the hints, so they never look already filled in */
+input::placeholder, textarea::placeholder { color: #c2c2ca; opacity: 1; }
 input:disabled { background: var(--grey-soft); color: var(--muted); }
 .w-s { width: 64px !important; } .w-m { width: 110px !important; }
 .inline { display: flex; align-items: center; gap: 6px; }
