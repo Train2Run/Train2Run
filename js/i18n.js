@@ -204,7 +204,22 @@ var I18N = {
     print: 'Print', exportFile: 'Export (file)', importFile: 'Import', importEmpty: 'Import a plan file (.json)',
     exportDone: 'Backup file downloaded: keep it to import the plan on another browser.',
     importBad: 'This file is not a Train2Run plan.', importDone: 'Plan imported.',
-    importTitle: 'Import this plan?', importText: 'Your current plan has unsaved changes. Importing replaces them.', importOk: 'Import'
+    importTitle: 'Import this plan?', importText: 'Your current plan has unsaved changes. Importing replaces them.', importOk: 'Import',
+    // V4: next run — time slot, move, outfit (Dress2Run rules), fuel (Fuel2Run)
+    nrTitle: 'Next run', nrNext: 'Next session', nrPrev: 'Previous', nrCount: '{i} / {n} in the next 7 days',
+    nrTime: 'Start time', nrUsual: 'My usual time', nrMorning: 'Morning', nrNoon: 'Noon', nrEvening: 'Evening',
+    nrMove: 'Move to', nrMovePick: 'another day…', nrMoveNone: 'No free day left this week.',
+    nrMoved: 'Moved (planned on {d}).', nrUnmove: 'Put it back',
+    nrWarn: 'Careful: this session is now next to {o} ({d}). The method advises an easy or rest day between two hard days.',
+    nrOutfit: 'Your outfit', nrCityAsk: 'Your city, for the weather at the time you run', nrCityPh: 'e.g. Paris', nrCityGo: 'Go',
+    nrHere: 'My location', nrHereName: 'Your location', nrChange: 'change city', nrCold: 'I feel the cold',
+    nrLoading: 'Checking the weather…', nrLater: 'Forecast available from {d}.', nrPast: 'No forecast for this time any more.',
+    nrOffline: 'No weather right now (no connection?). The rest of the card still works.',
+    nrService: 'The weather service isn’t answering. Try again in a moment.', nrNotFound: 'City not found: “{c}”. Check the spelling?',
+    nrGeo: 'Your location isn’t available (refused or not found). Type a city.', nrRetry: 'Try again',
+    nrFeels: 'Feels like {t} °C at {h}', nrWind: 'wind {v} km/h', nrRain: 'rain {v} %',
+    nrDress: 'Open in Dress2Run', nrFuel: 'Prepare my fuel with Fuel2Run', nrShort: 'Short session: drink to thirst.',
+    nrCredit: 'Weather: Open-Meteo.com', nrDetails: 'See the session'
   },
   fr: {
     tagline: "Quel programme d'entraînement pour préparer ma course ?",
@@ -410,7 +425,22 @@ var I18N = {
     print: 'Imprimer', exportFile: 'Exporter (fichier)', importFile: 'Importer', importEmpty: 'Importer un fichier de plan (.json)',
     exportDone: 'Fichier de sauvegarde téléchargé : garde-le pour importer le plan dans un autre navigateur.',
     importBad: 'Ce fichier n’est pas un plan Train2Run.', importDone: 'Plan importé.',
-    importTitle: 'Importer ce plan ?', importText: 'Ton plan actuel a des changements non sauvegardés. L’import les remplace.', importOk: 'Importer'
+    importTitle: 'Importer ce plan ?', importText: 'Ton plan actuel a des changements non sauvegardés. L’import les remplace.', importOk: 'Importer',
+    // V4 : prochaine sortie — créneau, déplacement, tenue (règles Dress2Run), ravito (Fuel2Run)
+    nrTitle: 'Prochaine sortie', nrNext: 'Séance suivante', nrPrev: 'Précédente', nrCount: '{i} / {n} dans les 7 prochains jours',
+    nrTime: 'Heure de départ', nrUsual: 'Mon heure habituelle', nrMorning: 'Matin', nrNoon: 'Midi', nrEvening: 'Soir',
+    nrMove: 'Déplacer au', nrMovePick: 'autre jour…', nrMoveNone: 'Plus de jour libre cette semaine.',
+    nrMoved: 'Déplacée (prévue le {d}).', nrUnmove: 'La remettre',
+    nrWarn: 'Attention : cette séance se retrouve à côté de {o} ({d}). La méthode conseille un jour facile ou de repos entre deux jours difficiles.',
+    nrOutfit: 'Ta tenue', nrCityAsk: 'Ta ville, pour la météo à l’heure où tu cours', nrCityPh: 'ex. Paris', nrCityGo: 'Voir',
+    nrHere: 'Ma position', nrHereName: 'Ta position', nrChange: 'changer de ville', nrCold: 'Je suis frileux',
+    nrLoading: 'Je regarde la météo…', nrLater: 'Prévision disponible à partir du {d}.', nrPast: 'Plus de prévision pour cette heure-là.',
+    nrOffline: 'Météo indisponible pour le moment (pas de connexion ?). Le reste de la carte fonctionne.',
+    nrService: 'La météo ne répond pas pour le moment. Réessaie dans un instant.', nrNotFound: 'Ville introuvable : « {c} ». Vérifie l’orthographe ?',
+    nrGeo: 'Ta position n’est pas disponible (refusée ou introuvable). Tape une ville.', nrRetry: 'Réessayer',
+    nrFeels: 'Ressenti {t} °C à {h}', nrWind: 'vent {v} km/h', nrRain: 'pluie {v} %',
+    nrDress: 'Ouvrir dans Dress2Run', nrFuel: 'Préparer mon ravito avec Fuel2Run', nrShort: 'Séance courte : bois à ta soif.',
+    nrCredit: 'Météo : Open-Meteo.com', nrDetails: 'Voir la séance'
   }
 };
 

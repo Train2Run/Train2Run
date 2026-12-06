@@ -6,7 +6,8 @@ var Track = (function () {
   var HARD = { T: true, X: true, RP: true };
 
   /** Feedback key: date + type (+ pm for an evening session). Survives a rebuild of the same plan. */
-  function sid(s) { return s.date + '|' + s.type + (s.pm ? '|pm' : ''); }
+  // V4: a moved session keeps its id (s.home = the day the plan gave it), so its feedback and adjustments follow it.
+  function sid(s) { return (s.home || s.date) + '|' + s.type + (s.pm ? '|pm' : ''); }
 
   /** All sessions of a plan in calendar order (morning before evening, PPG last). */
   function sessions(plan) {

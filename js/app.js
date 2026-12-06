@@ -17,7 +17,10 @@
     calMonth: '',      // F11: month shown in the calendar (YYYY-MM)
     // V3: what happened during the plan. Answers to the level-up checks (F20, by check id), "one more run"
     // changes with the week setup used before them, re-tests (F23) and accepted advice (F21).
-    journal: { checks: {}, levelUps: [], retests: [], adjust: [] }
+    journal: { checks: {}, levelUps: [], retests: [], adjust: [], moves: {}, times: {} },
+    // V4 (next run): usual start time, outfit city (never the device location) and "I feel the cold".
+    // Per session, the journal keeps its own time (times, by Track.sid) and its moved day (moves, by Track.sid).
+    next: { time: '07:00', city: null, cold: false }
   };
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
 
@@ -73,7 +76,7 @@
   function withJournal(j) {
     var d = merge(clone(DEFAULT.journal), isObj(j) ? j : {});
     ['levelUps', 'retests', 'adjust'].forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; });
-    if (!isObj(d.checks)) d.checks = {};
+    ['checks', 'moves', 'times'].forEach(function (k) { if (!isObj(d[k])) d[k] = {}; });
     return d;
   }
   /** Journal parts that change the plan (F20, F21, F23); null when there are none, so older plans keep their key. */
@@ -347,6 +350,7 @@
     if (!plan.error) {
       plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
       plan.builtAt = Date.now();
+      applyMoves(plan); // V4: sessions moved to another day of their week stay moved
     }
     return plan;
   }
@@ -403,6 +407,7 @@
       state.plan = clone(e.plan); state.planKey = e.planKey; state.feedback = clone(e.feedback || {});
       state.journal = withJournal(clone(e.journal));
       state.currentId = e.id; state.errors = []; state.tab = 'plan'; state.calMonth = '';
+      applyMoves(state.plan);
       refreshStalePlan();
       save();
       renderAll();
@@ -441,7 +446,7 @@
   function clearAll() {
     confirmBox(t('confirmClearTitle'), t('confirmClearText'), t('clearOk'), function () {
       var fresh = clone(DEFAULT);
-      fresh.lang = state.lang; fresh.saved = state.saved;
+      fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next;
       Object.keys(state).forEach(function (k) { delete state[k]; });
       merge(state, fresh);
       save();
@@ -506,6 +511,7 @@
     el.scrollTop = scroll;
     renderOutdated();
     if (state.tab === 'paces') retestForm();
+    fillOutfits(); // V4: outfit blocks need the forecast
   }
 
   /* ---------- session names (calendar, .ics, advice) ---------- */
@@ -704,6 +710,8 @@
     e.feedback = clone(state.feedback);
     e.journal = withJournal(e.journal);
     e.journal.checks = clone(state.journal.checks);
+    e.journal.moves = clone(state.journal.moves);  // V4: moved sessions and their own start times
+    e.journal.times = clone(state.journal.times);
   }
   function setFeedback(id, field, el) {
     var f = state.feedback[id] || {};
@@ -726,6 +734,332 @@
       '<div class="detail in-modal">' + detailHtml(s) + '</div>');
     m.setAttribute('data-sid', id);
     m.querySelector('.modal').classList.add('wide');
+    fillOutfits();
+  }
+
+  /* ---------- V4: next run — time slot, move, outfit for the slot, fuel ---------- */
+  var DRESS_URL = 'https://dress2run.github.io/dress2run/', FUEL_URL = 'https://fuel2run.github.io/Fuel2Run/';
+  var GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search', FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+  var RUN_TYPES = ['E', 'L', 'T', 'X', 'RP', 'SPR', 'RACE'], HARD = ['T', 'X', 'RP', 'RACE'];
+  var USUAL = [['nrMorning', '07:00'], ['nrNoon', '12:00'], ['nrEvening', '18:00']];
+  var FUEL_MIN = 90, FUEL_RACE_MIN = 60; // F28: a session of 1 h 30 or more, a race of 1 h or more
+  var wx = { key: '', data: null, at: 0, err: '', busy: '' }; // forecast cache (this visit only)
+  var herePos = null;  // "my location": this visit only, never saved
+  var nrPick = 0;      // which upcoming session the card shows
+
+  function isRun(s) { return RUN_TYPES.indexOf(s.type) >= 0; }
+  function addDaysIso(ds, n) { return Plan.iso(Plan.addDays(Plan.toDate(ds), n)); }
+  /** Start time of a session: its own, else my usual time. */
+  function sessTime(s) { return state.journal.times[Track.sid(s)] || state.next.time; }
+  function fmtClock(hm) {
+    var p = hm.split(':'), h = +p[0], m = p[1];
+    return LANG === 'fr' ? h + ' h' + (m !== '00' ? ' ' + m : '') : h + ':' + m;
+  }
+  function dayText(ds) { return fmtDate(ds, { weekday: 'long', day: 'numeric', month: 'short' }); }
+  function dayLabel(ds) { var x = dayText(ds); return x.charAt(0).toUpperCase() + x.slice(1); }
+  function weekOf(s) { return state.plan.weeks.filter(function (w) { return w.sessions.indexOf(s) >= 0; })[0] || null; }
+
+  /** V4: puts every session on its day — the one the plan gave it (s.home), or the day it was moved to. */
+  function applyMoves(plan) {
+    if (!plan || !plan.weeks) return plan;
+    var mv = state.journal.moves || {};
+    plan.weeks.forEach(function (w) {
+      w.sessions.forEach(function (s, i) {
+        var home = s.home || s.date, to = mv[Track.sid({ date: home, type: s.type, pm: s.pm })];
+        if (to && to !== home) { s.home = home; s.date = to; } else { s.date = home; delete s.home; }
+        s.wd = Plan.weekday(Plan.toDate(s.date));
+        s._i = i;
+      });
+      w.sessions.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a._i - b._i; });
+      w.sessions.forEach(function (s) { delete s._i; });
+    });
+    return plan;
+  }
+  /** The morning and evening halves of a double day move together. */
+  function partners(s) {
+    var w = weekOf(s), home = s.home || s.date;
+    if (!w || !(s.am || s.pm)) return [s];
+    return w.sessions.filter(function (x) { return x.type === s.type && (x.home || x.date) === home && (x.am || x.pm); });
+  }
+  /** Other days of the same plan week without a running session (never the race day). */
+  function moveTargets(s) {
+    var w = weekOf(s), plan = state.plan, out = [];
+    if (!w || s.type === 'RACE') return out;
+    var group = partners(s);
+    for (var d = w.firstDay; d <= w.end; d = addDaysIso(d, 1)) {
+      if (d === s.date || d === plan.raceDate) continue;
+      var busy = w.sessions.some(function (x) { return x.date === d && isRun(x) && group.indexOf(x) < 0; });
+      if (!busy) out.push(d);
+    }
+    return out;
+  }
+  function moveSession(id, to) {
+    var s = Track.find(state.plan, id);
+    if (!s) return;
+    partners(s).forEach(function (x) {
+      var k = Track.sid(x), home = x.home || x.date;
+      if (!to || to === home) delete state.journal.moves[k]; else state.journal.moves[k] = to;
+    });
+    applyMoves(state.plan);
+    nrChanged(id);
+  }
+  /** F26: a hard session (or the long run) moved next to another hard day. */
+  function spacingWarn(s) {
+    if (!s.home) return null;
+    var me = HARD.indexOf(s.type) >= 0, all = Track.sessions(state.plan);
+    if (!me && s.type !== 'L') return null;
+    var near = all.filter(function (x) {
+      if (x === s || !isRun(x) || partners(s).indexOf(x) >= 0) return false;
+      if (x.date !== addDaysIso(s.date, -1) && x.date !== addDaysIso(s.date, 1)) return false;
+      return HARD.indexOf(x.type) >= 0 || (me && x.type === 'L');
+    })[0];
+    return near ? t('nrWarn', { o: sessName(near), d: dayText(near.date) }) : null;
+  }
+  /** Re-render after a V4 change, keeping an open session window up to date. */
+  function nrChanged(id) {
+    syncEntry();
+    save();
+    renderResult();
+    var m = $('#modal');
+    if (m && m.getAttribute('data-sid')) {
+      var s = Track.find(state.plan, m.getAttribute('data-sid')) || (id && Track.find(state.plan, id));
+      if (s) openSession(Track.sid(s));
+    }
+  }
+
+  /* F25: upcoming running sessions not done yet, from today */
+  function upcoming(plan) {
+    var today = todayIso();
+    return Track.sessions(plan).filter(function (s) { return isRun(s) && s.date >= today && !Track.isDone(state.feedback, s); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : sessTime(a) < sessTime(b) ? -1 : sessTime(a) > sessTime(b) ? 1 : 0; });
+  }
+  function inForecast(s) { var today = todayIso(); return s.date >= today && s.date <= addDaysIso(today, Outfit.FORECAST_DAYS - 1); }
+  function nextRunHtml(plan) {
+    var list = upcoming(plan);
+    if (!list.length) return '';
+    var week = list.filter(inForecast);
+    if (!week.length) week = [list[0]];
+    nrPick = Math.max(0, Math.min(nrPick, week.length - 1));
+    var s = week[nrPick];
+    var usual = USUAL.map(function (u) {
+      return '<button type="button" data-nr-usual="' + u[1] + '" class="' + (state.next.time === u[1] ? 'on' : '') + '">' + esc(t(u[0]) + ' ' + fmtClock(u[1])) + '</button>';
+    }).join('');
+    var nav = week.length > 1
+      ? '<div class="nr-nav"><button type="button" class="btn-outline small" data-nr-nav="-1"' + (nrPick ? '' : ' disabled') + ' aria-label="' + esc(t('nrPrev')) + '">‹</button>' +
+        '<span class="muted small">' + esc(t('nrCount', { i: nrPick + 1, n: week.length })) + '</span>' +
+        '<button type="button" class="btn-outline small" data-nr-nav="1"' + (nrPick < week.length - 1 ? '' : ' disabled') + '>' + esc(t('nrNext')) + ' ›</button></div>'
+      : '';
+    return '<section class="box nextrun"><div class="nr-head"><strong>' + esc(t('nrTitle')) + '</strong>' + nav + '</div>' +
+      '<div class="nr-when">' + esc(dayLabel(s.date) + ' · ' + fmtClock(sessTime(s))) + '</div>' +
+      '<div class="nr-what"><span class="tag tag-' + calType(s) + '">' + esc(t('n_' + s.type)) + '</span> ' +
+      esc(Calc.fmtMinutes(s.dur) + (shortText(s) ? ' · ' + shortText(s) : '')) +
+      ' <button type="button" class="link small" data-open="' + esc(Track.sid(s)) + '">' + esc(t('nrDetails')) + '</button></div>' +
+      sessionNrHtml(s, true) +
+      '<div class="nr-usual"><span class="muted small">' + esc(t('nrUsual')) + '</span><div class="seg seg-small">' + usual + '</div>' +
+      '<input type="time" class="w-m" data-nr-usual-time value="' + esc(state.next.time) + '" aria-label="' + esc(t('nrUsual')) + '"></div></section>';
+  }
+
+  /** F26–F28 block of a running session: start time, move, outfit and fuel (the last two in the next 7 days). */
+  function sessionNrHtml(s, inCard) {
+    if (!isRun(s)) return '';
+    var id = Track.sid(s), h = '<div class="nr" data-nr="' + esc(id) + '"><div class="nr-row">' +
+      '<label class="nr-f"><span>' + esc(t('nrTime')) + '</span><input type="time" class="w-m" data-nr-time="' + esc(id) + '" value="' + esc(sessTime(s)) + '"></label>';
+    if (s.type !== 'RACE') {
+      var days = moveTargets(s);
+      h += '<label class="nr-f"><span>' + esc(t('nrMove')) + '</span>' + (days.length
+        ? '<select data-nr-move="' + esc(id) + '"><option value="">' + esc(t('nrMovePick')) + '</option>' +
+          days.map(function (d) { return '<option value="' + d + '">' + esc(dayLabel(d)) + '</option>'; }).join('') + '</select>'
+        : '<span class="muted small">' + esc(t('nrMoveNone')) + '</span>') + '</label>';
+    }
+    h += '</div>';
+    if (s.home) h += '<p class="small nr-moved">' + esc(t('nrMoved', { d: dayText(s.home) })) + ' <button type="button" class="link small" data-nr-unmove="' + esc(id) + '">' + esc(t('nrUnmove')) + '</button></p>';
+    var warn = spacingWarn(s);
+    if (warn) h += '<div class="box warn small">' + esc(warn) + '</div>';
+    if (inCard || inForecast(s)) {
+      h += '<div class="nr-outfit" data-outfit="' + esc(id) + '">' + outfitHtml(s) + '</div>' + fuelHtml(s);
+    }
+    return h + '</div>';
+  }
+
+  /* F28: fuel button (Fuel2Run, prefilled through the link) */
+  function needsFuel(s) {
+    return s.type === 'RACE' ? (state.plan.targetSec || 0) >= FUEL_RACE_MIN * 60 : isRun(s) && s.dur >= FUEL_MIN;
+  }
+  function slotWeather(s) {
+    return wx.data && wx.key === placeKey(place()) ? Outfit.atSlot(wx.data, s.date, sessTime(s)) : null;
+  }
+  function linkType(s) { return s.type === 'RACE' ? 'race' : s.type === 'SPR' ? 'E' : s.type; }
+  /** F29: only what is known, after the # (never sent to a server). */
+  function fuelHref(s) {
+    var plan = state.plan, pr = state.profile, q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]];
+    if (s.type === 'RACE') {
+      q.push(['dur', Math.round(plan.targetSec / 60)], ['km', Math.round(Calc.DIST[plan.raceKey] / 100) / 10]);
+      if (parseFloat(state.race.dplus) > 0) q.push(['dplus', Math.round(parseFloat(state.race.dplus))]);
+    } else {
+      q.push(['dur', Math.round(s.dur)]);
+      if (s.pace && s.pace.fast && s.pace.slow) q.push(['km', Math.round(s.dur * 60 / ((s.pace.fast + s.pace.slow) / 2) * 10) / 10]);
+    }
+    var w = slotWeather(s);
+    if (w) q.push(['temp', Math.round(w.temperature)]);
+    [['weight', pr.weight], ['age', pr.age], ['vo2', pr.vo2], ['hrMax', pr.hrMax]].forEach(function (x) {
+      var v = parseFloat(String(x[1]).replace(',', '.'));
+      if (v > 0) q.push([x[0], v]);
+    });
+    q.push(['lang', LANG]);
+    return FUEL_URL + '#' + q.map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&');
+  }
+  function fuelHtml(s) {
+    if (!needsFuel(s)) return '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>';
+    return '<a class="btn-primary nr-fuel" data-fuel="' + esc(Track.sid(s)) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
+      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a>';
+  }
+  function dressHref(s) {
+    var q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]];
+    if (state.next.city && !herePos) q.push(['city', state.next.city.name]);
+    q.push(['lang', LANG]);
+    return DRESS_URL + '#' + q.map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&');
+  }
+
+  /* F27: outfit for the slot, with Dress2Run's rules (outfit.js) */
+  var UI_ICONS = {
+    bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', external: '<path d="M7 17 17 7M9 7h8v8"/>',
+    pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'
+  };
+  function icon(name) {
+    return '<span class="ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' +
+      (Outfit.ICONS[name] || UI_ICONS[name] || '') + '</svg></span>';
+  }
+  function place() { return herePos || state.next.city; }
+  function placeKey(p) { return p ? p.latitude.toFixed(2) + ',' + p.longitude.toFixed(2) : ''; }
+  function placeLabel(p) { return p.isHere ? t('nrHereName') : p.name; }
+  function outfitHtml(s) {
+    var p = place(), tx = Outfit.TEXT[LANG === 'en' ? 'en' : 'fr'];
+    if (!p) {
+      return '<div class="nr-place"><label class="nr-f grow"><span>' + esc(t('nrCityAsk')) + '</span><input type="text" data-nr-city placeholder="' + esc(t('nrCityPh')) + '"></label>' +
+        '<button type="button" class="btn-outline small" data-nr-city-go>' + esc(t('nrCityGo')) + '</button>' +
+        (navigator.geolocation ? '<button type="button" class="btn-outline small" data-nr-here>' + icon('pin') + esc(t('nrHere')) + '</button>' : '') +
+        '<p class="small err" data-nr-msg>' + esc(wx.err === 'notFound' || wx.err === 'geo' ? (wx.err === 'geo' ? t('nrGeo') : t('nrNotFound', { c: wx.city || '' })) : '') + '</p></div>';
+    }
+    var foot = '<div class="nr-foot"><span class="muted small">' + icon('pin') + esc(placeLabel(p)) +
+      ' · <button type="button" class="link small" data-nr-change>' + esc(t('nrChange')) + '</button></span>' +
+      '<label class="chk small"><input type="checkbox" data-nr-cold' + (state.next.cold ? ' checked' : '') + '> ' + esc(t('nrCold')) + '</label>' +
+      '<a class="link small" href="' + esc(dressHref(s)) + '" target="_blank" rel="noopener">' + esc(t('nrDress')) + ' ↗</a></div>';
+    var head = '<div class="nr-ot"><strong>' + esc(t('nrOutfit')) + '</strong>';
+    if (!inForecast(s)) return head + '</div><p class="muted small">' + esc(t('nrLater', { d: fmtDate(Outfit.availableFrom(s.date), { weekday: 'long', day: 'numeric', month: 'long' }) })) + '</p>' + foot;
+    if (wx.key !== placeKey(p) || (!wx.data && !wx.err)) return head + '</div><p class="muted small">' + esc(t('nrLoading')) + '</p>' + foot;
+    if (!wx.data) {
+      return head + '</div><p class="small err">' + esc(t(wx.err === 'offline' ? 'nrOffline' : 'nrService')) +
+        ' <button type="button" class="link small" data-nr-retry>' + esc(t('nrRetry')) + '</button></p>' + foot;
+    }
+    var w = Outfit.atSlot(wx.data, s.date, sessTime(s));
+    if (!w) return head + '</div><p class="muted small">' + esc(t('nrPast')) + '</p>' + foot;
+    var type = Outfit.FROM_TRAIN[s.type] || 'easy', res = Outfit.build(w.apparent, state.next.cold, type);
+    var d = Outfit.describe(w.code, w.isDay, LANG);
+    head += '<span class="pill nr-feels">' + esc(t('nrFeels', { t: res.feels, h: fmtClock(sessTime(s)) })) + '</span></div>' +
+      '<p class="muted small nr-wx">' + esc(d[1] + ' ' + Outfit.round(w.temperature) + ' °C · ' + d[0] + ' · ' + t('nrWind', { v: Outfit.round(w.wind) }) +
+      (typeof w.rain === 'number' ? ' · ' + t('nrRain', { v: Outfit.round(w.rain) }) : '')) + '</p>';
+    var groups = Outfit.GROUP_ORDER.filter(function (g) { return res.groups[g].length; }).map(function (g) {
+      return '<div class="nr-g"><span class="nr-gt">' + esc(tx.groups[g]) + '</span><ul>' + res.groups[g].map(function (it) {
+        return '<li>' + icon(Outfit.ITEM_ICON[it]) + esc(tx.items[it]) + '</li>';
+      }).join('') + '</ul></div>';
+    }).join('');
+    var tips = Outfit.tips(res.groups, w, type);
+    return head + '<div class="nr-groups">' + groups + '</div>' +
+      (tips.length ? '<ul class="nr-tips">' + tips.map(function (k) { return '<li>' + icon(Outfit.TIP_ICON[k]) + esc(tx.tips[k]) + '</li>'; }).join('') + '</ul>' : '') +
+      foot + '<p class="muted tiny">' + esc(t('nrCredit')) + '</p>';
+  }
+  /** Fills every outfit block on screen (and the fuel links, which carry the forecast temperature). */
+  function fillOutfits() {
+    $all('[data-outfit]').forEach(function (el) {
+      var s = Track.find(state.plan, el.getAttribute('data-outfit'));
+      if (s) el.innerHTML = outfitHtml(s);
+    });
+    $all('a[data-fuel]').forEach(function (a) {
+      var s = Track.find(state.plan, a.getAttribute('data-fuel'));
+      if (s) a.href = fuelHref(s);
+    });
+    loadWeather();
+  }
+  function loadWeather(force) {
+    var p = place();
+    if (!p || !document.querySelector('[data-outfit]')) return;
+    var k = placeKey(p);
+    if (!force && wx.key === k && (wx.data ? Date.now() - wx.at < 30 * 60000 : wx.err)) return;
+    if (wx.busy === k) return;
+    wx.busy = k;
+    var q = 'latitude=' + p.latitude + '&longitude=' + p.longitude + '&hourly=' + Outfit.HOURLY + '&timezone=auto&forecast_days=' + Outfit.FORECAST_DAYS;
+    getJson(FORECAST_URL + '?' + q, function (err, d) {
+      wx.busy = '';
+      if (placeKey(place()) !== k) return; // the place changed meanwhile
+      wx = { key: k, data: !err && d && d.hourly && Array.isArray(d.hourly.time) ? d : null, at: Date.now(), err: err || (d && d.hourly ? '' : 'service'), busy: '' };
+      fillOutfits();
+    });
+  }
+  function getJson(url, cb) {
+    var done = false, timer = setTimeout(function () { if (!done) { done = true; cb('offline'); } }, 10000);
+    fetch(url).then(function (r) { if (!r.ok) throw new Error('service'); return r.json(); })
+      .then(function (d) { if (!done) { done = true; clearTimeout(timer); cb('', d); } })
+      .catch(function (e) { if (!done) { done = true; clearTimeout(timer); cb(e && e.message === 'service' ? 'service' : 'offline'); } });
+  }
+  function findCity(name) {
+    name = name.trim();
+    if (!name) return;
+    getJson(GEO_URL + '?name=' + encodeURIComponent(name) + '&count=1&language=' + LANG + '&format=json', function (err, d) {
+      var r = !err && d && d.results && d.results[0];
+      if (r && typeof r.latitude === 'number') {
+        state.next.city = { name: r.name, latitude: r.latitude, longitude: r.longitude };
+        herePos = null;
+        wx = { key: '', data: null, at: 0, err: '', busy: '' };
+        save();
+      } else {
+        wx = { key: '', data: null, at: 0, err: err ? 'offline' : 'notFound', busy: '', city: name };
+        if (err) { $all('[data-nr-msg]').forEach(function (m) { m.textContent = t('nrOffline'); }); return; }
+      }
+      fillOutfits();
+    });
+  }
+  function useHere() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      herePos = { isHere: true, latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+      wx = { key: '', data: null, at: 0, err: '', busy: '' };
+      fillOutfits();
+    }, function () {
+      wx = { key: '', data: null, at: 0, err: 'geo', busy: '' };
+      fillOutfits();
+    }, { timeout: 15000, maximumAge: 5 * 60 * 1000 });
+  }
+  /** V4 actions, in the plan and in a session window. */
+  function bindNextRun() {
+    document.addEventListener('click', function (e) {
+      var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry]');
+      if (!el || !state.plan) return;
+      if (el.hasAttribute('data-nr-nav')) { nrPick += +el.getAttribute('data-nr-nav'); renderResult(); }
+      else if (el.hasAttribute('data-nr-usual')) { state.next.time = el.getAttribute('data-nr-usual'); nrChanged(); }
+      else if (el.hasAttribute('data-nr-unmove')) moveSession(el.getAttribute('data-nr-unmove'), '');
+      else if (el.hasAttribute('data-nr-city-go')) { var box = el.closest('.nr-place'), inp = box && box.querySelector('[data-nr-city]'); if (inp) findCity(inp.value); }
+      else if (el.hasAttribute('data-nr-here')) useHere();
+      else if (el.hasAttribute('data-nr-change')) { state.next.city = null; herePos = null; wx = { key: '', data: null, at: 0, err: '', busy: '' }; save(); fillOutfits(); }
+      else if (el.hasAttribute('data-nr-retry')) { wx.err = ''; wx.data = null; fillOutfits(); loadWeather(true); }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && e.target.hasAttribute && e.target.hasAttribute('data-nr-city')) { e.preventDefault(); findCity(e.target.value); }
+    });
+    document.addEventListener('change', function (e) {
+      var el = e.target;
+      if (!state.plan || !el.hasAttribute) return;
+      if (el.hasAttribute('data-nr-time')) {
+        var id = el.getAttribute('data-nr-time'), v = el.value;
+        if (!/^\d{2}:\d{2}$/.test(v) || v === state.next.time) delete state.journal.times[id]; else state.journal.times[id] = v;
+        nrChanged(id);
+      } else if (el.hasAttribute('data-nr-usual-time')) {
+        if (/^\d{2}:\d{2}$/.test(el.value)) { state.next.time = el.value; nrChanged(); }
+      } else if (el.hasAttribute('data-nr-move')) {
+        if (el.value) moveSession(el.getAttribute('data-nr-move'), el.value);
+      } else if (el.hasAttribute('data-nr-cold')) {
+        state.next.cold = el.checked; save(); fillOutfits();
+      }
+    });
   }
 
   /* ---------- F11: calendar ---------- */
@@ -900,7 +1234,7 @@
   function planHtml(plan) {
     var total = plan.weeks.reduce(function (a, w) { return a + w.total; }, 0);
     var title = state.race.name ? esc(state.race.name) : esc(t('d' + plan.raceKey));
-    var h = '<div class="summary"><h2>' + title + '</h2><span class="muted">' +
+    var h = nextRunHtml(plan) + '<div class="summary"><h2>' + title + '</h2><span class="muted">' +
       esc(t('planSummary', { weeks: plan.weeks.length, start: fmtDate(plan.startDate), race: fmtDate(plan.raceDate) })) +
       '</span><span class="muted">' + esc(t('totalTime', { t: Calc.fmtMinutes(total) })) + '</span></div>';
 
@@ -1014,7 +1348,8 @@
   }
 
   function detailHtml(s) {
-    return '<dl>' + detailRows(s).map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>' + feedbackHtml(s);
+    return '<dl>' + detailRows(s).map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>' +
+      sessionNrHtml(s, false) + feedbackHtml(s);
   }
   function detailRows(s) {
     var hr = Calc.heartRates(state.profile), rows = [];
@@ -1188,6 +1523,7 @@
           state.race = d.race; state.profile = d.profile; state.prefs = d.prefs; state.plan = d.plan; state.planKey = d.planKey;
           state.feedback = d.feedback; state.journal = d.journal;
           state.currentId = null; state.errors = []; state.tab = 'plan'; state.calMonth = '';
+          applyMoves(state.plan);
           refreshStalePlan();
           save();
           renderAll();
@@ -1385,6 +1721,7 @@
       if (box && box.classList.contains('fb')) setFeedback(box.getAttribute('data-sid'), el.getAttribute('data-fb'), el);
     });
     $('#clearBtn').addEventListener('click', clearAll);
+    bindNextRun();
     var rs;
     window.addEventListener('resize', function () {
       clearTimeout(rs);
