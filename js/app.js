@@ -14,8 +14,12 @@
     feedback: {},      // F13: RPE feedback of the current plan, by Track.sid
     saved: [],         // F17: saved plans
     currentId: null,   // saved plan the workspace was opened from / saved to
-    calMonth: ''       // F11: month shown in the calendar (YYYY-MM)
+    calMonth: '',      // F11: month shown in the calendar (YYYY-MM)
+    // V3: what happened during the plan. Answers to the level-up checks (F20, by check id), "one more run"
+    // changes with the week setup used before them, re-tests (F23) and accepted advice (F21).
+    journal: { checks: {}, levelUps: [], retests: [], adjust: [] }
   };
+  var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -62,16 +66,33 @@
     try {
       var k = JSON.parse(key), d = withDefaults(k.r, k.p, k.f);
       delete d.r.name;
+      if (k.j) d.j = k.j;
       return JSON.stringify(d);
     } catch (e) { return key; }
   }
+  function withJournal(j) {
+    var d = merge(clone(DEFAULT.journal), isObj(j) ? j : {});
+    ['levelUps', 'retests', 'adjust'].forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; });
+    if (!isObj(d.checks)) d.checks = {};
+    return d;
+  }
+  /** Journal parts that change the plan (F20, F21, F23); null when there are none, so older plans keep their key. */
+  function journalKey(j) {
+    return j.levelUps.length || j.retests.length || j.adjust.length ? { l: j.levelUps, r: j.retests, a: j.adjust } : null;
+  }
+  function entryKey(race, profile, prefs, plan, journal) {
+    // Check-in answers are kept in step like the RPE feedback, so they are not part of the key.
+    return JSON.stringify({ r: race, p: profile, f: prefs, b: plan ? plan.builtAt || 0 : 0, j: journalKey(journal) });
+  }
   function upgrade(s) {
     if (s.planKey) s.planKey = normKey(s.planKey);
+    s.journal = withJournal(s.journal);
     (s.saved || []).forEach(function (e) {
       var d = withDefaults(e.race, e.profile, e.prefs);
       e.race = d.r; e.profile = d.p; e.prefs = d.f;
+      e.journal = withJournal(e.journal);
       if (e.planKey) e.planKey = normKey(e.planKey);
-      e.key = JSON.stringify({ r: e.race, p: e.profile, f: e.prefs, b: e.plan ? e.plan.builtAt || 0 : 0 });
+      e.key = entryKey(e.race, e.profile, e.prefs, e.plan, e.journal);
     });
   }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
@@ -104,6 +125,12 @@
     return ratio > 2 || ratio < 0.5 ? today : null;
   }
   function best() { return Calc.bestResult(state.profile, state.race.distance); }
+  /** F23: the latest re-test of the current plan, or null. */
+  function lastRetest() {
+    var r = state.journal.retests.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    return r[r.length - 1] || null;
+  }
+  function todayIso() { return Plan.iso(new Date()); }
   function maxWeekly() {
     var v = (parseFloat(state.prefs.maxH) || 0) * 60 + (parseFloat(state.prefs.maxM) || 0);
     return v > 0 ? v : null;
@@ -115,7 +142,9 @@
   }
   function inputsKey() {
     var r = clone(state.race); delete r.name;
-    return JSON.stringify({ r: r, p: state.profile, f: state.prefs });
+    var o = { r: r, p: state.profile, f: state.prefs }, j = journalKey(state.journal);
+    if (j) o.j = j;
+    return JSON.stringify(o);
   }
 
   /* ---------- i18n ---------- */
@@ -142,6 +171,7 @@
     });
     $all('#days button').forEach(function (b) { b.classList.toggle('on', !!state.prefs.days[+b.getAttribute('data-day')]); });
     $('#optionField').style.display = state.prefs.runs >= 6 ? '' : 'none';
+    $('#hillyHint').textContent = Plan.isHilly(state.race.dplus, state.race.distance) ? t('hillyHint') : ''; // F22
     $('#doublesField').style.display = state.profile.level === 'advanced' ? '' : 'none';
     renderPPGNote();
     renderPrep();
@@ -226,14 +256,20 @@
       el.innerHTML = head + '<p>' + esc(t('errUnrealistic', { t: Calc.fmtTime(ts), p: Calc.fmtTime(bad) })) + '</p>';
       return;
     }
+    // F23: after a re-test, start from it; only the rest of the expected gain is still to come.
+    var rt = lastRetest(), done = 0;
+    if (rt && rt.date >= info.startDate && rt.date < state.race.date) done = Plan.daysBetween(Plan.toDate(info.startDate), Plan.toDate(rt.date)) / 7;
+    else rt = null;
     var r = Calc.success({ raceKey: state.race.distance, targetSec: ts, dplus: state.race.dplus,
-      vdot: b.used.vdot, weeks: info.weeks, runs: state.prefs.runs, level: state.profile.level, refKey: b.used.key });
+      vdot: rt ? rt.vdot : b.used.vdot, weeks: info.weeks, weeksDone: done, runs: state.prefs.runs, level: state.profile.level,
+      refKey: rt ? rt.key : b.used.key });
+    var left = Math.max(0, Math.round(info.weeks - done));
     var color = r.tier <= 1 ? 'green' : r.tier <= 3 ? 'orange' : 'red';
     el.className = 'card prob t-' + color;
     el.innerHTML = head +
       '<div class="prob-main"><div class="prob-pct">' + r.pct + '%</div><div class="prob-label">' + esc(t('tier' + r.tier)) + '</div></div>' +
-      '<div class="prob-steps"><span>' + esc(t('probToday')) + ' <b>' + Calc.fmtTime(r.today) + '</b></span><span class="arrow">→</span>' +
-      '<span>' + esc(t('probAfter', { n: info.weeks })) + ' <b>' + Calc.fmtTime(r.projected) + '</b></span><span class="arrow">→</span>' +
+      '<div class="prob-steps"><span>' + esc(rt ? t('probRetest', { d: fmtShort(rt.date) }) : t('probToday')) + ' <b>' + Calc.fmtTime(r.today) + '</b></span><span class="arrow">→</span>' +
+      '<span>' + esc(t('probAfter', { n: left })) + ' <b>' + Calc.fmtTime(r.projected) + '</b></span><span class="arrow">→</span>' +
       '<span>' + esc(t('probGoal')) + ' <b>' + Calc.fmtTime(ts) + '</b></span></div>' +
       '<div class="prob-targets"><span>' + esc(t('probSafe')) + ' <b>' + Calc.fmtTime(r.safe) + '</b></span>' +
       '<span>' + esc(t('probDream')) + ' <b>' + Calc.fmtTime(r.dream) + '</b></span></div>' +
@@ -286,6 +322,13 @@
     renderResult();
     if (!state.errors.length && window.innerWidth <= 960) $('#result').scrollIntoView({ behavior: 'smooth' });
   }
+  /** Rebuild after a change made in the result panel (V3 actions): stay on the same tab. */
+  function rebuild() {
+    var keep = state.tab, y = $('#result').scrollTop;
+    build();
+    renderProb();
+    if (state.plan && !state.errors.length) { state.tab = keep; save(); renderResult(); $('#result').scrollTop = y; }
+  }
   function makePlan() {
     var info = prepInfo();
     var plan = Plan.build({
@@ -293,7 +336,13 @@
       runs: state.prefs.runs, option: state.prefs.option, ppg: state.prefs.ppg, maxWeekly: maxWeekly(),
       avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double',
       doubles: state.profile.level === 'advanced' ? +state.prefs.doubles || 0 : 0,
-      rotation: +state.prefs.rotation || 0
+      rotation: +state.prefs.rotation || 0,
+      dplus: state.race.dplus,
+      levelUps: state.journal.levelUps.map(function (u) {
+        return { from: u.from, prev: { runs: u.prev.runs, option: u.prev.option, avail: u.prev.days, rotation: u.prev.rotation } };
+      }),
+      retests: state.journal.retests.map(function (r) { return { date: r.date, vdot: r.vdot }; }),
+      adjust: state.journal.adjust.map(function (a) { return { sid: a.sid, tip: a.tip, n: a.info && a.info.n }; })
     });
     if (!plan.error) {
       plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
@@ -318,9 +367,7 @@
 
   /* ---------- F17: saved plans per goal ---------- */
   function goalOf(race) { return (race.name || '').trim().toLowerCase() + '|' + race.date + '|' + race.distance; }
-  function snapshotKey() {
-    return JSON.stringify({ r: state.race, p: state.profile, f: state.prefs, b: state.plan ? state.plan.builtAt || 0 : 0 });
-  }
+  function snapshotKey() { return entryKey(state.race, state.profile, state.prefs, state.plan, state.journal); }
   function currentEntry() {
     return state.saved.filter(function (e) { return e.id === state.currentId; })[0] || null;
   }
@@ -332,6 +379,7 @@
   function storeEntry(e) {
     e.race = clone(state.race); e.profile = clone(state.profile); e.prefs = clone(state.prefs);
     e.plan = clone(state.plan); e.planKey = state.planKey; e.feedback = clone(state.feedback || {});
+    e.journal = clone(state.journal);
     e.savedAt = Date.now(); e.key = snapshotKey();
   }
   function savePlan() {
@@ -353,6 +401,7 @@
     function go() {
       state.race = clone(e.race); state.profile = clone(e.profile); state.prefs = clone(e.prefs);
       state.plan = clone(e.plan); state.planKey = e.planKey; state.feedback = clone(e.feedback || {});
+      state.journal = withJournal(clone(e.journal));
       state.currentId = e.id; state.errors = []; state.tab = 'plan'; state.calMonth = '';
       refreshStalePlan();
       save();
@@ -428,7 +477,9 @@
     var el = $('#result');
     if (!state.plan) {
       el.innerHTML = '<div class="empty"><h2>' + esc(t('emptyTitle')) + '</h2><p>' + esc(t('emptyText')) +
-        '</p><button type="button" class="btn-primary" data-action="build">' + esc(t('build')) + '</button></div>';
+        '</p><button type="button" class="btn-primary" data-action="build">' + esc(t('build')) + '</button>' +
+        '<p><button type="button" class="link" data-action="import">' + esc(t('importEmpty')) + '</button></p>' +
+        '<p class="muted small" id="toolNote"></p></div>';
       return;
     }
     // Keep open session cards and the scroll position across re-renders (feedback edits).
@@ -443,14 +494,18 @@
     html += '<div class="toolbar"><button type="button" class="' + (saved ? 'btn-saved' : 'btn-outline') + ' small" data-action="save">' +
       esc(t(saved ? 'savedPlan' : 'savePlan')) + '</button>' +
       '<button type="button" class="btn-outline small" data-action="ics">' + esc(t('exportIcs')) + '</button>' +
+      '<button type="button" class="btn-outline small" data-action="print">' + esc(t('print')) + '</button>' +
+      '<button type="button" class="btn-outline small" data-action="export">' + esc(t('exportFile')) + '</button>' +
+      '<button type="button" class="btn-outline small" data-action="import">' + esc(t('importFile')) + '</button>' +
       '<span class="muted small" id="toolNote"></span></div>';
     html += '<div id="outdated"></div>';
-    if (state.tab !== 'paces') html += adviceHtml(state.plan);
+    if (state.tab !== 'paces') html += checkHtml(state.plan, true) + adviceHtml(state.plan);
     html += state.tab === 'paces' ? pacesHtml() : state.tab === 'cal' ? calHtml(state.plan) : state.tab === 'track' ? trackHtml(state.plan) : planHtml(state.plan);
     el.innerHTML = html;
     open.forEach(function (id) { var d = el.querySelector('details[data-sid="' + id + '"]'); if (d) d.open = true; });
     el.scrollTop = scroll;
     renderOutdated();
+    if (state.tab === 'paces') retestForm();
   }
 
   /* ---------- session names (calendar, .ics, advice) ---------- */
@@ -485,7 +540,14 @@
   function adviceHtml(plan) {
     var a = Track.advice(plan, state.feedback);
     if (!a) return '';
-    var f = state.feedback[Track.sid(a.from)];
+    var fromId = Track.sid(a.from);
+    var done = state.journal.adjust.filter(function (x) { return x.from === fromId; })[0];
+    if (done) {
+      // F21: this advice is already applied to the plan.
+      return '<div class="box ok advice"><strong>' + esc(t('adjTitle')) + '</strong><p>' + esc(adjText(done)) + '</p>' +
+        (done.tip === 'T' ? '' : '<p class="muted small">' + esc(t('adjNext')) + '</p>') + '<button type="button" class="link" data-undo-adjust="' + esc(fromId) + '">' + esc(t('adjUndo')) + '</button></div>';
+    }
+    var f = state.feedback[fromId];
     var why = a.reason === 'much' ? t('advMuch', { s: sessName(a.from), d: longDay(a.from.date), r: f.rpe, e: a.from.effort }) : t('advTwice');
     var s = a.session, tip;
     if (a.tip === 'X') tip = t('adv_X', { d: longDay(s.date), n: Math.round(s.reps * 2 / 3), m: s.reps });
@@ -493,7 +555,132 @@
     else if (a.tip === 'RP') tip = t('adv_RP', { d: longDay(s.date), n: Math.max(1, s.reps - 1), dist: fmtDist(s.repDist), m: s.reps });
     else if (a.tip === 'monday') tip = t('adv_monday', { d: fmtShort(s.date) });
     else tip = t('adv_rest');
-    return '<div class="box advice"><strong>' + esc(t('advTitle')) + '</strong><p>' + esc(why) + '</p><p><b>→ ' + esc(tip) + '</b></p></div>';
+    var act = adviceAction(a);
+    return '<div class="box advice"><strong>' + esc(t('advTitle')) + '</strong><p>' + esc(why) + '</p><p><b>→ ' + esc(tip) + '</b></p>' +
+      (act ? '<div class="adv-act"><button type="button" class="btn-primary small" data-action="adjust">' + esc(t('adjApply')) + '</button>' +
+        '<span class="muted small">' + esc(t('adjHint')) + '</span></div>' : '') + '</div>';
+  }
+  /** F21: the plan change that applies the advice ({ from, sid, tip, info }), or null when there is nothing to change. */
+  function adviceAction(a) {
+    var s = a.session, from = Track.sid(a.from);
+    if (a.tip === 'X') return { from: from, sid: Track.sid(s), tip: 'X', info: { d: s.date, n: Math.max(1, Math.round(s.reps * 2 / 3)), m: s.reps } };
+    if (a.tip === 'T') return { from: from, sid: Track.sid(s), tip: 'T', info: { d: s.date, s: s.reps + ' × ' + fmtLen(s.repSec), p: s.pace.slow } };
+    if (a.tip === 'RP') return { from: from, sid: Track.sid(s), tip: 'RP', info: { d: s.date, n: Math.max(1, s.reps - 1), m: s.reps, dist: s.repDist } };
+    var e = s;
+    if (!e) { // extra rest day: the next easy run not done yet
+      var all = Track.sessions(state.plan);
+      e = all.slice(all.indexOf(a.from) + 1).filter(function (x) { return x.type === 'E' && !Track.isDone(state.feedback, x); })[0];
+    }
+    return e ? { from: from, sid: Track.sid(e), tip: 'drop', info: { d: e.date } } : null;
+  }
+  function adjText(x) {
+    var i = x.info || {};
+    if (x.tip === 'X') return t('adj_X', { d: longDay(i.d), n: i.n, m: i.m });
+    if (x.tip === 'T') {
+      var s = Track.find(state.plan, x.sid); // paces may have changed since (re-test)
+      return t('adj_T', { d: longDay(i.d), s: i.s, p: P(s ? s.pace.slow : i.p) });
+    }
+    if (x.tip === 'RP') return t('adj_RP', { d: longDay(i.d), n: i.n, m: i.m, dist: fmtDist(i.dist) });
+    return t('adj_drop', { d: longDay(i.d) });
+  }
+  function applyAdvice() {
+    var a = Track.advice(state.plan, state.feedback), x = a && adviceAction(a);
+    if (!x) return;
+    state.journal.adjust = state.journal.adjust.filter(function (y) { return y.from !== x.from; }).concat([x]);
+    rebuild();
+  }
+  function undoAdjust(from) {
+    state.journal.adjust = state.journal.adjust.filter(function (y) { return y.from !== from; });
+    rebuild();
+  }
+
+  /* ---------- F20: level-up check every 3 weeks ---------- */
+  /** compact: the card shown above the plan (only the check due now, until it's closed). */
+  function checkHtml(plan, compact) {
+    var c = Track.dueCheck(plan, todayIso());
+    if (!c) return '';
+    var a = state.journal.checks[c.id] || {};
+    if (compact && a.closed) return '';
+    return '<div class="box check" data-check="' + esc(c.id) + '">' + checkBody(plan, c, a) + '</div>';
+  }
+  function checkBody(plan, c, a) {
+    var res = Track.checkResult(a), runs = state.prefs.runs;
+    var h = '<strong>' + esc(t('chkTitle', { n: c.week })) + '</strong><p class="muted small">' + esc(t('chkIntro')) + '</p><ul class="chk-q">';
+    Track.CHECK_QUESTIONS.forEach(function (q) {
+      h += '<li><span>' + esc(t('chk_' + q)) + '</span><span class="seg seg-small">' +
+        ['y', 'n'].map(function (v) {
+          return '<button type="button" class="' + (a[q] === v ? 'on' : '') + '" data-chk="' + q + '" data-v="' + v + '"' + (a.closed ? ' disabled' : '') + '>' + esc(t(v === 'y' ? 'yes' : 'no')) + '</button>';
+        }).join('') + '</span></li>';
+    });
+    h += '</ul>';
+    if (res === 'open') return h;
+    var lu = state.journal.levelUps.filter(function (u) { return u.check === c.id; })[0];
+    if (lu) return h + '<p><b>' + esc(t('chkDone', { n: lu.runs, d: fmtDate(lu.from) })) + '</b></p>' +
+      (a.closed ? '' : '<button type="button" class="link" data-chk-close>' + esc(t('ok')) + '</button>') +
+      (state.journal.levelUps.some(function (u) { return u.from > lu.from; }) ? '' :
+        ' <button type="button" class="link" data-undo-levelup="' + esc(c.id) + '">' + esc(t('chkUndo')) + '</button>');
+    var from = res === 'up' && runs < 7 ? Track.levelUpFrom(plan, todayIso(), c) : null;
+    if (res === 'up' && from) {
+      h += '<p><b>' + esc(t('chkUp', { n: runs + 1, d: fmtDate(from) })) + '</b></p><p class="muted small">' + esc(t('chkUpHint')) + '</p>';
+      if (!a.closed) h += '<div class="adv-act"><button type="button" class="btn-primary small" data-levelup="' + esc(from) + '">' + esc(t('chkUpBtn', { n: runs + 1 })) + '</button>' +
+        '<button type="button" class="link" data-chk-close>' + esc(t('notNow')) + '</button></div>';
+      return h;
+    }
+    h += '<p><b>' + esc(t(res === 'hold' ? 'chkHold' : runs >= 7 ? 'chkMax' : 'chkLate')) + '</b></p>';
+    if (!a.closed) h += '<button type="button" class="link" data-chk-close>' + esc(t('ok')) + '</button>';
+    return h;
+  }
+  function answerCheck(id, q, v) {
+    var a = state.journal.checks[id] || {};
+    a[q] = v;
+    state.journal.checks[id] = a;
+    syncEntry();
+    save();
+    renderResult();
+  }
+  function closeCheck(id) {
+    var a = state.journal.checks[id] || {};
+    a.closed = true;
+    state.journal.checks[id] = a;
+    syncEntry();
+    save();
+    renderResult();
+  }
+  /** One more run per week from `from` (F20). The weeks before keep their setup; picks a new day if none is free. */
+  function levelUp(id, from) {
+    var p = state.prefs, free = [];
+    for (var d = 0; d < 7; d++) if (!p.days[d]) free.push(d);
+    function go(addDay) {
+      var prev = { runs: p.runs, option: p.option, days: p.days.slice(), rotation: +p.rotation || 0 };
+      if (addDay !== undefined) p.days[addDay] = true;
+      state.journal.levelUps.push({ check: id, from: from, runs: p.runs + 1, prev: prev });
+      p.runs += 1;
+      p.rotation = 0;
+      fillInputs();
+      renderControls();
+      rebuild();
+    }
+    if (p.days.filter(Boolean).length > p.runs) { go(); return; }
+    var m = showModal('<h3 id="modalTitle">' + esc(t('chkDayTitle')) + '</h3><p>' + esc(t('chkDayText', { n: p.runs + 1 })) + '</p>' +
+      '<div class="seg days">' + free.map(function (d) { return '<button type="button" data-add-day="' + d + '">' + esc(t('wd' + d)) + '</button>'; }).join('') + '</div>' +
+      '<div class="modal-actions"><button type="button" class="link" data-close>' + esc(t('cancel')) + '</button></div>', function (e) {
+      var b = e.target.closest('[data-add-day]');
+      if (b) { closeModal(); go(+b.getAttribute('data-add-day')); }
+    });
+    var first = m.querySelector('[data-add-day]');
+    if (first) first.focus();
+  }
+  function undoLevelUp(id) {
+    var lu = state.journal.levelUps.filter(function (u) { return u.check === id; })[0];
+    if (!lu) return;
+    // Only the latest change can be undone safely: it restores the week setup used before it.
+    var later = state.journal.levelUps.filter(function (u) { return u.from > lu.from; });
+    if (later.length) return;
+    state.prefs.runs = lu.prev.runs; state.prefs.option = lu.prev.option; state.prefs.days = lu.prev.days.slice(); state.prefs.rotation = lu.prev.rotation;
+    state.journal.levelUps = state.journal.levelUps.filter(function (u) { return u !== lu; });
+    fillInputs();
+    renderControls();
+    rebuild();
   }
 
   /* ---------- F13: feedback ---------- */
@@ -510,14 +697,21 @@
       '<input type="text" class="fb-note" data-fb="note" value="' + esc(f.note || '') + '" placeholder="' + esc(t('fbNote')) + '">' +
       '<div class="fb-load">' + esc(a !== null ? t('fbLoad', { n: num(a) }) : t('fbNoLoad')) + '</div></div>';
   }
+  /** Feedback and check-in answers of an opened plan are saved with it. */
+  function syncEntry() {
+    var e = currentEntry();
+    if (!e || goalOf(e.race) !== goalOf(state.race)) return;
+    e.feedback = clone(state.feedback);
+    e.journal = withJournal(e.journal);
+    e.journal.checks = clone(state.journal.checks);
+  }
   function setFeedback(id, field, el) {
     var f = state.feedback[id] || {};
     if (field === 'done') f.done = el.checked;
     else if (field === 'rpe') { f.rpe = el.value; if (el.value) f.done = true; }
     else f[field] = el.value;
     if (!f.done && !f.rpe && !f.dur && !f.note) delete state.feedback[id]; else state.feedback[id] = f;
-    var e = currentEntry();
-    if (e && goalOf(e.race) === goalOf(state.race)) e.feedback = clone(state.feedback); // feedback of an opened plan is saved with it
+    syncEntry();
     save();
     renderResult();
     var m = $('#modal');
@@ -662,6 +856,22 @@
         (x.rated ? '<b>' + num(x.actual) + '</b>' : '–') + '</td><td>' + x.done + '/' + x.count + '</td><td class="muted">' + num(x.cumPlanned) +
         (i <= lastRated ? ' / <b>' + num(x.cumActual) + '</b>' : '') + '</td></tr>';
     });
+    return h + '</table></div>' + checksListHtml(plan);
+  }
+  /** F20: every level-up check of the plan, with its status. */
+  function checksListHtml(plan) {
+    var list = Track.checkIns(plan), today = todayIso();
+    if (!list.length) return '';
+    var h = '<h3 class="sec">' + esc(t('chkList')) + '</h3><p class="muted small">' + esc(t('chkIntro')) + '</p><div class="scroll-x"><table class="t">';
+    var lus = state.journal.levelUps, last = lus.reduce(function (m, u) { return !m || u.from > m.from ? u : m; }, null);
+    list.forEach(function (c) {
+      var a = state.journal.checks[c.id] || {}, res = Track.checkResult(a);
+      var lu = lus.filter(function (u) { return u.check === c.id; })[0];
+      var st = c.due > today ? t('chkSoon') : lu ? t('chkDone', { n: lu.runs, d: fmtShort(lu.from) }) :
+        res === 'up' ? t('chkAllYes') : res === 'hold' ? t('chkHoldShort') : t('chkToDo');
+      h += '<tr><td>' + esc(t('week', { n: c.week })) + ' <span class="muted">' + esc(fmtShort(c.due)) + '</span></td><td>' + esc(st) +
+        (lu && lu === last ? ' <button type="button" class="link small" data-undo-levelup="' + esc(c.id) + '">' + esc(t('chkUndo')) + '</button>' : '') + '</td></tr>';
+    });
     return h + '</table></div>';
   }
 
@@ -674,14 +884,7 @@
       return { uid: Track.sid(s).replace(/\|/g, '-') + '-' + (plan.builtAt || 0) + '@train2run', date: s.date, title: title, description: desc };
     });
     var name = state.race.name || t('d' + plan.raceKey);
-    var txt = Track.ics(events, 'Train2Run · ' + name);
-    var blob = new Blob([txt], { type: 'text/calendar;charset=utf-8' });
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'train2run-' + (name.toLowerCase().normalize ? name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') : name.toLowerCase()).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.ics';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 1000);
+    download(Track.ics(events, 'Train2Run · ' + name), 'text/calendar;charset=utf-8', fileName('.ics'));
     var note = $('#toolNote');
     if (note) note.textContent = t('icsDone');
   }
@@ -713,6 +916,7 @@
     var issues = (plan.issues || []).filter(function (i) { return i.code !== 'overMax'; });
     if (issues.length) warns.push(t('qualityWarn', { list: issues.map(function (i) { return t('q_' + i.code, { n: i.week }); }).join(', ') }));
     warns.forEach(function (w) { h += '<div class="box warn">' + esc(w) + '</div>'; });
+    if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) h += '<div class="box ok">' + esc(t('hillyPlan')) + '</div>';
     h += loadHtml(plan);
 
     plan.weeks.forEach(function (w) { h += weekHtml(w); });
@@ -728,7 +932,7 @@
     var ref = full.filter(function (w) { return w.phase === 'general'; })[0] || full[0], ppg = {};
     if (ref) ref.sessions.forEach(function (s) { if (s.type === 'PPG') ppg[s.wd] = s; });
     for (var d = 0; d < 7; d++) {
-      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[x[1]] : null, p = ppg[d];
+      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[Plan.hillFormat(x[1], plan.hilly)] : null, p = ppg[d];
       var main = x || p ? (x ? x[0] : 'PPG') : 'rest';
       cells += '<div class="wk-d"><span class="wk-n">' + esc(t('wd' + d)) + '</span><span class="tag tag-' + main + '">' +
         esc(t(main === 'rest' ? 'n_rest' : 'n_' + main)) + '</span>' + (f ? '<small>' + esc(f.reps + ' × ' + fmtLen(f.dur)) + '</small>' : '') +
@@ -769,6 +973,8 @@
     var h = '<div class="week"><div class="week-head"><div><span class="title">' + esc(t('week', { n: w.index })) + '</span>' +
       '<span class="dates">' + esc(fmtShort(w.firstDay)) + ' – ' + esc(fmtShort(w.end)) + '</span></div>' +
       '<span class="phase phase-' + w.phase + '">' + esc(t('phase_' + w.phase)) + '</span>' +
+      (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
+      (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></div>';
     var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
     for (var o = 0; o < 7; o++) {
@@ -786,6 +992,7 @@
         h += '<details class="sess' + (done ? ' is-done' : '') + '" data-sid="' + esc(Track.sid(s)) + '"><summary><span class="day">' + day + '</span><span><span class="tag tag-' + calType(s) + '">' +
           (done ? '✓ ' : '') + esc(t('n_' + s.type)) + '</span></span><span class="what">' + esc(shortText(s)) +
           (s.adapted ? ' <span class="adapted" title="' + esc(t('adaptedNote')) + '">↓ ' + esc(t('adaptedShort')) + '</span>' : '') +
+          (s.adjusted ? ' <span class="adapted adj" title="' + esc(t('adjustedNote')) + '">✎ ' + esc(t('adjustedShort')) + '</span>' : '') +
           '</span><span class="dur">' +
           esc(Calc.fmtMinutes(s.dur)) + '</span></summary><div class="detail">' + detailHtml(s) + '</div></details>';
       });
@@ -837,6 +1044,7 @@
         rows.push(['f_hr', hr ? t('hrX', { a: hr.lt2 }) : hrNone]);
         rows.push(['f_rec', t('recHill', { r: fmtRec(s.rec) })]);
         rows.push(['f_cd', t('cdText', { m: s.cooldown })]);
+        if (s.repSec >= 120) rows.push(['f_note', t('hillyNote', { d: num(state.race.dplus) })]); // F22: long climbs for a hilly race
         break;
       case 'RP':
         rows.push(['f_warmup', t('warmupText')]);
@@ -858,18 +1066,168 @@
         break;
     }
     if (s.adapted) rows.push(['f_note', t('adaptedNote')]);
+    if (s.adjusted) rows.push(['f_note', t(s.slowEnd ? 'adjustedSlow' : 'adjustedNote')]);
     rows.push(['f_dur', dur]);
-    rows.push(['f_effort', s.effort + '/10']);
+    rows.push(['f_effort', s.effort + '/10 — ' + t(s.type === 'L' ? 'effL' + Math.min(5, Math.max(4, s.effort)) : 'eff' + Math.min(10, Math.max(2, s.effort)))]);
     rows.push(['f_load', num(s.load)]);
     return rows;
   }
 
   function badge(estimated) { return estimated ? '<span class="est">' + esc(t('estimated')) + '</span>' : '<span class="meas">' + esc(t('measured')) + '</span>'; }
 
+  /* ---------- F23: re-test during the plan ---------- */
+  var TEST_KEYS = ['5k', '10k', 'half', 'marathon', 'halfCooper', 'cooper'];
+  function isCooper(k) { return k === 'halfCooper' || k === 'cooper'; }
+  function retestText(r) {
+    if (isCooper(r.key)) return num(r.value) + ' m';
+    var s = Calc.parseTime(r.value, r.key);
+    return (s ? Calc.fmtTime(s) : r.value) + (parseFloat(r.dplus) > 0 ? ', D+ ' + num(r.dplus) + ' m' : '');
+  }
+  /** Last day a re-test can be dated: today, or the day before the race. */
+  function retestMax(plan) {
+    var dayBefore = Plan.iso(Plan.addDays(Plan.toDate(plan.raceDate), -1)), today = todayIso();
+    return today < dayBefore ? today : dayBefore;
+  }
+  function retestHtml(b) {
+    var plan = state.plan, max = retestMax(plan), list = state.journal.retests.slice().sort(function (x, y) { return x.date < y.date ? -1 : 1; });
+    var h = '<div class="retest"><h3 class="sec">' + esc(t('rtTitle')) + '</h3><p class="muted small">' + esc(t('rtIntro')) + '</p>';
+    if (list.length) {
+      var prev = b.used.vdot;
+      h += '<ul class="rt-list">' + list.map(function (r) {
+        var dv = r.vdot - prev; prev = r.vdot;
+        return '<li><span><b>' + esc(fmtDate(r.date)) + '</b> · ' + esc(t('r' + r.key)) + ' ' + esc(retestText(r)) + '</span>' +
+          '<span class="muted">VDOT ' + num(r.vdot, 1) + ' (' + (dv >= 0 ? '+' : '−') + num(Math.abs(dv), 1) + ') · ' +
+          esc(t('rtFrom', { d: fmtShort(Plan.weekAfter(r.date)) })) + '</span>' +
+          '<button type="button" class="link danger" data-del-retest="' + esc(r.id) + '">' + esc(t('deletePlan')) + '</button></li>';
+      }).join('') + '</ul>';
+    }
+    if (plan.startDate > max) return h + '<p class="muted small">' + esc(t('rtLater', { d: fmtDate(plan.startDate) })) + '</p></div>';
+    h += '<div class="row rt-form">' +
+      '<label class="field"><span>' + esc(t('rtDate')) + '</span><input type="date" id="rtDate" min="' + esc(plan.startDate) + '" max="' + esc(max) + '" value="' + esc(max) + '"></label>' +
+      '<label class="field"><span>' + esc(t('rtTest')) + '</span><select id="rtKey">' + TEST_KEYS.map(function (k) {
+        return '<option value="' + k + '"' + (k === state.race.distance ? ' selected' : '') + '>' + esc(t('r' + k)) + '</option>';
+      }).join('') + '</select></label>' +
+      '<label class="field"><span id="rtValLbl">' + esc(t('rtTime')) + '</span><input type="text" class="w-m" id="rtVal"></label>' +
+      '<label class="field" id="rtDplusF"><span>' + esc(t('dplus')) + '</span><input type="number" min="0" class="w-m" id="rtDplus" placeholder="0"></label>' +
+      '<button type="button" class="btn-primary small" data-action="retest">' + esc(t('rtAdd')) + '</button></div>' +
+      '<p class="small" id="rtMsg"></p></div>';
+    return h;
+  }
+  function retestForm() {
+    var k = $('#rtKey');
+    if (!k) return;
+    var coop = isCooper(k.value);
+    $('#rtDplusF').style.display = coop ? 'none' : '';
+    $('#rtValLbl').textContent = t(coop ? 'rtDist' : 'rtTime');
+    $('#rtVal').placeholder = { '5k': '22:30', '10k': '47:00', half: '1:45:00', marathon: '3:45:00', halfCooper: '1500', cooper: '2800' }[k.value];
+  }
+  function addRetest() {
+    var plan = state.plan, max = retestMax(plan), msg = $('#rtMsg');
+    var date = $('#rtDate').value, key = $('#rtKey').value, val = $('#rtVal').value.trim(), dp = isCooper(key) ? '' : $('#rtDplus').value;
+    msg.className = 'small err';
+    if (!date || date < plan.startDate || date > max) { msg.textContent = t('rtErrDate', { a: fmtDate(plan.startDate), b: fmtDate(max) }); return; }
+    var r = Calc.testResult(key, val, dp);
+    if (!r) { msg.textContent = t(isCooper(key) ? 'rtErrDist' : 'rtErrTime'); return; }
+    state.journal.retests.push({ id: 'r' + Date.now().toString(36), date: date, key: key, value: val, dplus: dp, vdot: Math.round(r.vdot * 100) / 100 });
+    rebuild();
+  }
+  function deleteRetest(id) {
+    var r = state.journal.retests.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    confirmBox(t('rtDelTitle'), t('rtDelText', { d: fmtDate(r.date) }), t('deletePlan'), function () {
+      state.journal.retests = state.journal.retests.filter(function (x) { return x.id !== id; });
+      rebuild();
+    }, true);
+  }
+
+  /* ---------- F24: backup file and print ---------- */
+  function fileName(ext) {
+    var name = state.race.name || t('d' + (state.plan ? state.plan.raceKey : state.race.distance));
+    var slug = (name.toLowerCase().normalize ? name.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') : name.toLowerCase()).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    return 'train2run-' + (slug || 'plan') + ext;
+  }
+  function download(text, type, name) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: type }));
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 1000);
+  }
+  function exportFile() {
+    var data = { app: FILE_APP, version: FILE_VERSION, exportedAt: new Date().toISOString(),
+      race: state.race, profile: state.profile, prefs: state.prefs, plan: state.plan, planKey: state.planKey,
+      feedback: state.feedback, journal: state.journal };
+    download(JSON.stringify(data, null, 1), 'application/json', fileName('.json'));
+    var note = $('#toolNote');
+    if (note) note.textContent = t('exportDone');
+  }
+  /** Checks a backup file and returns its content, or null. */
+  function readBackup(text) {
+    var d;
+    try { d = JSON.parse(text); } catch (e) { return null; }
+    if (!isObj(d) || d.app !== FILE_APP || !isObj(d.plan) || !Array.isArray(d.plan.weeks) || !d.plan.raceDate) return null;
+    var w = withDefaults(d.race, d.profile, d.prefs);
+    if (!Array.isArray(w.f.days) || w.f.days.length !== 7) w.f.days = clone(DEFAULT.prefs.days);
+    return { race: w.r, profile: w.p, prefs: w.f, plan: d.plan, planKey: typeof d.planKey === 'string' ? normKey(d.planKey) : null,
+      feedback: isObj(d.feedback) ? d.feedback : {}, journal: withJournal(d.journal) };
+  }
+  function importFile() {
+    var inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = '.json,application/json';
+    inp.addEventListener('change', function () {
+      var f = inp.files && inp.files[0];
+      if (!f) return;
+      var rd = new FileReader();
+      rd.onload = function () {
+        var d = readBackup(String(rd.result));
+        var note = $('#toolNote');
+        if (!d) { if (note) note.textContent = t('importBad'); else alert(t('importBad')); return; }
+        function go() {
+          state.race = d.race; state.profile = d.profile; state.prefs = d.prefs; state.plan = d.plan; state.planKey = d.planKey;
+          state.feedback = d.feedback; state.journal = d.journal;
+          state.currentId = null; state.errors = []; state.tab = 'plan'; state.calMonth = '';
+          refreshStalePlan();
+          save();
+          renderAll();
+          var n = $('#toolNote');
+          if (n) n.textContent = t('importDone');
+        }
+        if (state.plan && !isSaved()) confirmBox(t('importTitle'), t('importText'), t('importOk'), go);
+        else go();
+      };
+      rd.readAsText(f);
+    });
+    inp.click();
+  }
+  function printPlan() {
+    var plan = state.plan, el = $('#printArea');
+    if (!el) { el = document.createElement('div'); el.id = 'printArea'; document.body.appendChild(el); }
+    var ts = targetSec(), pc = plan.paces;
+    var h = '<h1>' + esc(state.race.name || t('d' + plan.raceKey)) + '</h1><p>' +
+      esc(t('d' + plan.raceKey) + (ts ? ' · ' + Calc.fmtTime(ts) : '') + ' · ' + fmtDate(plan.raceDate)) + '<br>' +
+      esc(t('planSummary', { weeks: plan.weeks.length, start: fmtDate(plan.startDate), race: fmtDate(plan.raceDate) })) + '</p>' +
+      '<p>' + esc(t('lt2')) + ' <b>' + P(pc.lt2) + '</b> /km · ' + esc(t('easyPace')) + ' <b>' + P(pc.easyFast) + '–' + P(pc.easySlow) + '</b> /km</p>';
+    plan.weeks.forEach(function (w) {
+      h += '<table class="pw"><caption>' + esc(t('week', { n: w.index })) + ' · ' + esc(fmtShort(w.firstDay)) + ' – ' + esc(fmtShort(w.end)) + ' · ' +
+        esc(t('phase_' + w.phase)) + ' · ' + esc(Calc.fmtMinutes(w.total)) + '</caption>';
+      w.sessions.forEach(function (s) {
+        var d = Plan.toDate(s.date), done = Track.isDone(state.feedback, s);
+        h += '<tr><td class="pd">' + esc(t('wd' + Plan.weekday(d)) + ' ' + d.getDate()) + '</td><td class="pt"><b>' + esc(sessName(s)) + '</b></td><td>' + esc(shortText(s)) +
+          '</td><td class="pn">' + esc(Calc.fmtMinutes(s.dur)) + '</td><td class="pn">' + s.effort + '/10</td><td class="pc">' + (done ? '✓' : '☐') + '</td></tr>';
+      });
+      h += '</table>';
+    });
+    el.innerHTML = h + '<p class="pf">Train2Run</p>';
+    window.print();
+  }
+
   function pacesHtml() {
     var b = best();
     if (!b) return '<div class="box warn">' + esc(t('errResult')) + '</div>';
-    var pc = Calc.paces(b.used.vdot), hr = Calc.heartRates(state.profile);
+    var rt = lastRetest();
+    var pc = Calc.paces(rt ? rt.vdot : b.used.vdot), hr = Calc.heartRates(state.profile);
     function stat(k, pace, sub, hrVal, hrEst, paceEst) {
       return '<div class="stat"><div class="k">' + esc(k) + (paceEst ? badge(true) : '') + '</div>' +
         '<div class="v">' + pace + '<small>/km</small></div>' +
@@ -884,10 +1242,12 @@
       '</div>';
     var usedTxt = used.key.indexOf('ooper') > 0 ? used.dist + ' m' : Calc.fmtTime(used.sec) + (used.dplus ? ', D+ ' + num(used.dplus) + ' m' +
       (Math.round(used.flatSec) !== Math.round(used.sec) ? ' ≈ ' + Calc.fmtTime(used.flatSec) + ' ' + t('flatEq') : '') : '');
-    h += '<p class="muted">' + esc(t('basedOn', { r: t('r' + used.key), t: usedTxt, v: num(used.vdot, 1) }));
+    if (rt) h += '<p class="muted"><b>' + esc(t('basedOnRetest', { d: fmtDate(rt.date), r: t('r' + rt.key), t: retestText(rt), v: num(rt.vdot, 1) })) + '</b></p>';
+    h += '<p class="muted">' + esc(t(rt ? 'basedOnBefore' : 'basedOn', { r: t('r' + used.key), t: usedTxt, v: num(used.vdot, 1) }));
     var others = b.all.filter(function (x) { return x !== used; });
     if (others.length) h += ' · ' + esc(t('otherResults')) + ': ' + others.map(function (x) { return esc(t('r' + x.key)) + ' → ' + num(x.vdot, 1); }).join(', ');
     h += '</p>';
+    h += retestHtml(b);
     if (parseFloat(state.profile.vo2) > 0) h += '<p class="muted">' + esc(t('vo2Note', { v: state.profile.vo2 })) + '</p>';
     if (hr && hr.warning) h += '<div class="box warn">' + esc(t('hrWarning')) + '</div>';
     if (hr) h += '<p class="muted">' + esc(t('maxHr')) + ': <b>' + hr.max + ' bpm</b>' + badge(hr.maxEst) + '</p>';
@@ -993,6 +1353,22 @@
         return;
       }
       if (e.target.closest('[data-action="ics"]')) { exportIcs(); return; }
+      if (e.target.closest('[data-action="export"]')) { exportFile(); return; }
+      if (e.target.closest('[data-action="import"]')) { importFile(); return; }
+      if (e.target.closest('[data-action="print"]')) { printPlan(); return; }
+      if (e.target.closest('[data-action="adjust"]')) { applyAdvice(); return; }
+      if (e.target.closest('[data-action="retest"]')) { addRetest(); return; }
+      var v3 = e.target.closest('[data-undo-adjust],[data-del-retest],[data-chk],[data-chk-close],[data-levelup],[data-undo-levelup]');
+      if (v3) {
+        var chk = v3.closest('[data-check]'), cid = chk && chk.getAttribute('data-check');
+        if (v3.hasAttribute('data-undo-adjust')) undoAdjust(v3.getAttribute('data-undo-adjust'));
+        else if (v3.hasAttribute('data-del-retest')) deleteRetest(v3.getAttribute('data-del-retest'));
+        else if (v3.hasAttribute('data-chk')) answerCheck(cid, v3.getAttribute('data-chk'), v3.getAttribute('data-v'));
+        else if (v3.hasAttribute('data-chk-close')) closeCheck(cid);
+        else if (v3.hasAttribute('data-levelup')) levelUp(cid, v3.getAttribute('data-levelup'));
+        else undoLevelUp(v3.getAttribute('data-undo-levelup'));
+        return;
+      }
       var cal = e.target.closest('[data-cal]');
       if (cal) {
         var ms = planMonths(state.plan), i = ms.indexOf(state.calMonth) + +cal.getAttribute('data-cal');
@@ -1004,6 +1380,7 @@
     });
     // F13: feedback fields, in the plan list or in a session opened from the calendar
     document.addEventListener('change', function (e) {
+      if (e.target.id === 'rtKey') { retestForm(); return; }
       var el = e.target.closest('[data-fb]'), box = el && el.closest('[data-sid]');
       if (box && box.classList.contains('fb')) setFeedback(box.getAttribute('data-sid'), el.getAttribute('data-fb'), el);
     });

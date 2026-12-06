@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-rotations';
+  var MODEL = '2026-12-hilly-x';
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -26,10 +26,22 @@ var Plan = (function () {
     '2x5': { reps: 2, dur: 300, rec: 90 },
     hill20: { reps: 20, dur: 60, rec: 60, hill: true },
     hill15: { reps: 15, dur: 60, rec: 60, hill: true },
-    hill12: { reps: 12, dur: 60, rec: 60, hill: true }
+    hill12: { reps: 12, dur: 60, rec: 60, hill: true },
+    // F22 hilly races: longer climbs, like the race's, for the same time uphill (20 × 1′ → 10 × 2′), jog down to recover.
+    hillL10: { reps: 10, dur: 120, rec: 120, hill: true },
+    hillL8: { reps: 8, dur: 120, rec: 120, hill: true },
+    hillL6: { reps: 6, dur: 120, rec: 120, hill: true }
   };
   /** Lighter versions used in the first third of the general phase (5–7 runs): rep volume grows slowly. */
-  var REDUCED = { '5x6': '4x6', '4x6': '3x6', '3x10': '2x10', '10x3': '7x3', hill20: 'hill15', hill15: 'hill12' };
+  var REDUCED = { '5x6': '4x6', '4x6': '3x6', '3x10': '2x10', '10x3': '7x3', hill20: 'hill15', hill15: 'hill12', hillL10: 'hillL8', hillL8: 'hillL6' };
+  /** F22: a race with at least 5 m of D+ per km is hilly; its X-session uses the long-climb formats. */
+  var HILLY_PER_KM = 5;
+  var HILLY_FMT = { hill20: 'hillL10', hill15: 'hillL8', hill12: 'hillL6' };
+  function isHilly(dplus, raceKey) {
+    var dist = Calc.DIST[raceKey];
+    return !!dist && (parseFloat(dplus) || 0) / (dist / 1000) >= HILLY_PER_KM;
+  }
+  function hillFormat(fmtId, hilly) { return hilly && HILLY_FMT[fmtId] ? HILLY_FMT[fmtId] : fmtId; }
 
   /* ---------- Weekly templates (index 0 = Monday) ---------- */
   var SIX_A = [null, ['T', '3x10'], ['E'], ['T', '5x6'], ['E'], ['T', '10x3'], ['L']];
@@ -53,8 +65,18 @@ var Plan = (function () {
     half: [{ reps: 3, dist: 4000, rec: 120 }, { reps: 3, dist: 3000, rec: 90 }],
     marathon: [{ reps: 3, dist: 4000, rec: 120 }, { reps: 3, dist: 3000, rec: 90 }]
   };
-  var RACE_EFFORT = { '5k': 8, '10k': 7, half: 7, marathon: 6 };
+  // Target effort (RPE 1–10). Race pace = the X-session close to the race: 8 for 5k pace, 7 otherwise.
+  var RACE_EFFORT = { '5k': 8, '10k': 7, half: 7, marathon: 7 };
   var EFFORT = { E: 3, L: 4, T: 6, X: 8, SPR: 4, RACE: 9, PPG: 5 };
+  var EASY_SHORT = 40, LONG_LONG = 75; // minutes
+  /** Finer target effort: easy run 2 (≤ 40′) or 3; long run 4 (≤ 75′) or 5;
+   *  X-session 8 for the full 20 minutes uphill (20 × 1′ or 10 × 2′), 7 when lighter. */
+  function effortFor(s) {
+    if (s.type === 'E') return s.dur <= EASY_SHORT ? 2 : 3;
+    if (s.type === 'L') return s.dur > LONG_LONG ? 5 : 4;
+    if (s.type === 'X') return s.reps * (s.repSec || 60) >= 1200 ? 8 : 7;
+    return null;
+  }
 
   /* ---------- Dates ---------- */
   function toDate(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2], 12); }
@@ -194,7 +216,7 @@ var Plan = (function () {
   function session(date, type, extra) {
     var s = { date: iso(date), wd: weekday(date), type: type };
     for (var k in extra) if (Object.prototype.hasOwnProperty.call(extra, k)) s[k] = extra[k];
-    s.effort = s.effort || EFFORT[type] || 3;
+    s.effort = s.effort || effortFor(s) || EFFORT[type] || 3;
     s.load = Math.round(s.dur * s.effort);
     return s;
   }
@@ -221,28 +243,14 @@ var Plan = (function () {
   }
 
   /* ---------- Build ---------- */
-  /** inp: { raceDate, startDate, raceKey, targetSec, runs, option, ppg, maxWeekly (min), avail[7], vdot, doubles (0–3, advanced only) } */
-  function build(inp) {
-    var D = toDate(inp.raceDate), S = toDate(inp.startDate);
-    var totalDays = daysBetween(S, D) + 1;
-    if (totalDays < 1) return { error: 'startAfterRace' };
-    var nBlocks = Math.ceil(totalDays / 7);
-    var key = templateKey(inp.runs, inp.option), tpl = TEMPLATES[key];
-    var rot = rotations(tpl.seq, inp.avail, inp.runs);
+  /** One week configuration: template and its placement on the available days. */
+  function setup(c) {
+    var key = templateKey(c.runs, c.option), tpl = TEMPLATES[key];
+    if (!tpl) return { error: 'notEnoughDays', need: c.runs };
+    var rot = rotations(tpl.seq, c.avail, c.runs);
     if (!rot.list.length) return { error: 'notEnoughDays', need: rot.need };
-    var rotIndex = (Math.max(0, parseInt(inp.rotation, 10) || 0)) % rot.list.length;
+    var rotIndex = (Math.max(0, parseInt(c.rotation, 10) || 0)) % rot.list.length;
     var arr = rot.list[rotIndex];
-
-    var pc = Calc.paces(inp.vdot);
-    var racePace = inp.targetSec / (Calc.DIST[inp.raceKey] / 1000);
-    var long = inp.raceKey === 'half' || inp.raceKey === 'marathon';
-    var nGeneral = Math.max(nBlocks - 3, 0);
-    var Lr = tpl.L || [60, 60];
-    var warnings = [];
-    if (arr.issues.length) warnings.push({ code: 'daysRules', rules: arr.issues });
-    if (inp.maxWeekly && inp.maxWeekly < tpl.range[0]) warnings.push({ code: 'maxBelowTemplate', min: tpl.range[0] });
-    if (nBlocks < 4) warnings.push({ code: 'shortPlan' });
-
     // Which weekday holds the race-pace session: last quality session before the long run.
     var rpDay = -1, lDay = -1;
     for (var d = 0; d < 7; d++) if (arr.map[d] && arr.map[d][0] === 'L') lDay = d;
@@ -252,19 +260,80 @@ var Plan = (function () {
         if (arr.map[dd] && isQ(arr.map[dd][0])) { rpDay = dd; break; }
       }
     }
+    return { key: key, tpl: tpl, rot: rot, rotIndex: rotIndex, arr: arr, rpDay: rpDay, runs: c.runs, avail: c.avail, Lr: tpl.L || [60, 60] };
+  }
+  /** Monday after a test day: new paces start with the next week (F23). */
+  function weekAfter(ds) { var d = toDate(ds); return iso(addDays(d, 7 - weekday(d))); }
 
-    var weeks = [];
+  /** inp: { raceDate, startDate, raceKey, targetSec, runs, option, ppg, maxWeekly (min), avail[7], vdot, doubles (0–3, advanced only),
+   *        dplus (race D+ in m, F22), rotation, levelUps: [{ from, prev: { runs, option, avail, rotation } }] (F20: the weeks before `from` keep `prev`),
+   *        retests: [{ date, vdot }] (F23: new paces from the Monday after), adjust: [{ sid, tip }] (F21) } */
+  function build(inp) {
+    var D = toDate(inp.raceDate), S = toDate(inp.startDate);
+    var totalDays = daysBetween(S, D) + 1;
+    if (totalDays < 1) return { error: 'startAfterRace' };
+    var nBlocks = Math.ceil(totalDays / 7);
+    var cur = setup({ runs: inp.runs, option: inp.option, avail: inp.avail, rotation: inp.rotation });
+    if (cur.error) return cur;
+    var key = cur.key, tpl = cur.tpl, rot = cur.rot, rotIndex = cur.rotIndex, arr = cur.arr;
+
+    // F20: earlier week configurations (before each "one more run"), oldest first.
+    var levelUps = (inp.levelUps || []).filter(function (u) { return u && u.from && u.prev; })
+      .sort(function (a, b) { return a.from < b.from ? -1 : 1; });
+    var setups = {};
+    function confFor(ws) {
+      for (var i = 0; i < levelUps.length; i++) {
+        if (ws < levelUps[i].from) {
+          var c = levelUps[i].prev, ck = JSON.stringify(c);
+          if (!setups[ck]) setups[ck] = setup(c);
+          return setups[ck].error ? cur : setups[ck];
+        }
+      }
+      return cur;
+    }
+    // F23: paces from the latest re-test before this week.
+    var retests = (inp.retests || []).filter(function (r) { return r && r.date && r.vdot > 0; })
+      .map(function (r) { return { from: weekAfter(r.date), vdot: r.vdot }; })
+      .sort(function (a, b) { return a.from < b.from ? -1 : 1; });
+    var paceCache = {};
+    function vdotFor(ws) {
+      var v = inp.vdot;
+      retests.forEach(function (r) { if (r.from <= ws) v = r.vdot; });
+      return v;
+    }
+    function pcFor(ws) { var v = vdotFor(ws); return paceCache[v] || (paceCache[v] = Calc.paces(v)); }
+
+    var pc = pcFor(inp.startDate);
+    var racePace = inp.targetSec / (Calc.DIST[inp.raceKey] / 1000);
+    var long = inp.raceKey === 'half' || inp.raceKey === 'marathon';
+    var hilly = isHilly(inp.dplus, inp.raceKey); // F22
+    var nGeneral = Math.max(nBlocks - 3, 0);
+    var warnings = [];
+    if (arr.issues.length) warnings.push({ code: 'daysRules', rules: arr.issues });
+    if (inp.maxWeekly && inp.maxWeekly < tpl.range[0]) warnings.push({ code: 'maxBelowTemplate', min: tpl.range[0] });
+    if (nBlocks < 4) warnings.push({ code: 'shortPlan' });
+
+    var weeks = [], pcOf = {}, prevCs = null, prevPc = null;
     for (var k = nBlocks - 1; k >= 0; k--) {
       var wStart = addDays(D, -7 * k - 6);
+      var cs = confFor(iso(wStart));
+      pc = pcFor(iso(wStart));
+      var Lr = cs.Lr, rpDay = cs.rpDay;
       var phase = k === 0 ? 'race' : (k <= 2 ? 'specific' : 'general');
       var gi = nBlocks - 1 - k;
       var prog = phase === 'general' ? (nGeneral > 1 ? gi / (nGeneral - 1) : 1) : 1;
-      var reduced = phase === 'general' && inp.runs >= 5 && gi < Math.floor(nGeneral / 3);
+      var reduced = phase === 'general' && cs.runs >= 5 && gi < Math.floor(nGeneral / 3);
       var week = { index: nBlocks - k, k: k, phase: phase, start: iso(wStart), end: iso(addDays(D, -7 * k)),
-        firstDay: iso(wStart < S ? S : wStart), sessions: [] };
+        firstDay: iso(wStart < S ? S : wStart), sessions: [], runs: cs.runs, tpl: cs.key, lt2: pc.lt2, easyFast: pc.easyFast };
+      if (prevCs && cs !== prevCs) week.levelUp = cs.runs;
+      if (prevPc && pc !== prevPc) week.newPaces = Math.round(pc.vdot * 10) / 10;
+      prevCs = cs; prevPc = pc;
+      pcOf[week.index] = pc;
+      var wInp = { runs: cs.runs, avail: cs.avail, ppg: inp.ppg, ppgDouble: inp.ppgDouble, doubles: inp.doubles,
+        raceKey: inp.raceKey, targetSec: inp.targetSec };
 
       if (k === 0) {
-        buildRaceWeek(week, D, S, inp, pc, racePace);
+        buildRaceWeek(week, D, S, wInp, pc, racePace);
       } else {
         var eDur = round5(45 + 15 * prog);
         var lDur = round5(Lr[0] + (Lr[1] - Lr[0]) * prog);
@@ -272,7 +341,7 @@ var Plan = (function () {
         for (var o = 0; o < 7; o++) {
           var date = addDays(wStart, o);
           if (date < S) continue;
-          var item = arr.map[weekday(date)];
+          var item = cs.arr.map[weekday(date)];
           if (!item) continue;
           var type = item[0], s;
           if (phase === 'specific' && weekday(date) === rpDay) {
@@ -280,7 +349,7 @@ var Plan = (function () {
           } else if (type === 'E' || type === 'L') {
             s = easySession(date, type, type === 'E' ? eDur : lDur, pc);
           } else {
-            var fmtId = item[1];
+            var fmtId = hillFormat(item[1], hilly);
             if (reduced && REDUCED[fmtId]) fmtId = REDUCED[fmtId];
             if (long && k === 1 && daysBetween(date, D) <= 10 && type === 'T' && FORMATS[fmtId].reps * FORMATS[fmtId].dur > 1200) fmtId = '2x10';
             s = thresholdSession(date, fmtId, pc);
@@ -292,17 +361,18 @@ var Plan = (function () {
         var maxOther = 0, lSess = null;
         week.sessions.forEach(function (x) { if (x.type === 'L') lSess = x; else maxOther = Math.max(maxOther, x.dur); });
         if (lSess && lSess.dur < maxOther && !(long && k === 1)) setDur(lSess, ceil5(maxOther));
-        addPPG(week, inp, arr.map);
+        addPPG(week, wInp, cs.arr.map);
       }
+      applyAdjust(week, inp.adjust);
       fitWeek(week, inp, pc, warnings);
       weeks.push(week);
     }
-    controlLoad(weeks, pc, warnings);
+    controlLoad(weeks, function (w) { return pcOf[w.index]; }, warnings);
     var plan = {
       model: MODEL,
       raceDate: inp.raceDate, startDate: inp.startDate, raceKey: inp.raceKey, targetSec: inp.targetSec,
-      runs: inp.runs, templateKey: key, moved: arr.moved, map: arr.map, paces: pc, racePace: racePace,
-      rotation: { index: rotIndex, count: rot.list.length },
+      runs: inp.runs, templateKey: key, moved: arr.moved, map: arr.map, paces: pcFor(weeks[weeks.length - 1].start), racePace: racePace,
+      rotation: { index: rotIndex, count: rot.list.length }, hilly: hilly,
       weeks: weeks, warnings: warnings
     };
     plan.loadStats = loadStats(plan);
@@ -361,6 +431,8 @@ var Plan = (function () {
       n.adapted = true;
       if (old.pm) n.pm = true;
       if (old.am) n.am = true;
+      if (old.slowEnd) slowEnd(n);
+      if (old.adjusted) n.adjusted = true;
       w.sessions[best] = n; return true;
     },
     // Double threshold: drop an evening session (the day keeps its morning tempo).
@@ -416,9 +488,10 @@ var Plan = (function () {
   /** Keep the load under control:
    *  quality within its share of running time, each full week at most +10% on the previous one,
    *  and at most 1.3 × the average of the previous 4 full weeks. */
-  function controlLoad(weeks, pc, warnings) {
+  function controlLoad(weeks, pcOf, warnings) {
     var prev = null, hist = [];
     weeks.forEach(function (w) {
+      var pc = pcOf(w);
       recalc(w);
       if (w.phase === 'race') return;
       var guard = 100;
@@ -432,9 +505,12 @@ var Plan = (function () {
         }
         guard = 300;
         while (w.load > cap && guard-- > 0 && trimOnce(w, pc, 'load')) { /* lighter */ }
-        if (w.load > cap) warnings.push({ code: 'loadSpike', week: w.index });
+        // F20: the week with one more run starts as light as the rules allow; the extra run itself is the
+        // runner's planned step, so the +10 % and 1.3 × limits restart from this week.
+        if (w.load > cap && !w.levelUp) warnings.push({ code: 'loadSpike', week: w.index });
         w.loadChange = w.load / prev - 1;
       }
+      if (w.levelUp) hist = [];
       prev = w.load;
       hist.push(w.load);
     });
@@ -449,11 +525,13 @@ var Plan = (function () {
   function loadStats(plan) {
     var full = plan.weeks.filter(function (w) { return w.phase !== 'race' && isFull(w); });
     var st = { maxStep: 0, maxAcwr: 0, maxShare: 0, shareOver: false, taper: null };
+    var seg = 0; // F20: limits restart at a week with one more run
     full.forEach(function (w, i) {
       recalc(w);
-      if (i > 0) st.maxStep = Math.max(st.maxStep, w.load / full[i - 1].load - 1);
-      if (i >= 2) {
-        var prev = full.slice(Math.max(0, i - 4), i);
+      if (w.levelUp) seg = i;
+      if (i > seg) st.maxStep = Math.max(st.maxStep, w.load / full[i - 1].load - 1);
+      if (i - seg >= 2) {
+        var prev = full.slice(Math.max(seg, i - 4), i);
         var chronic = prev.reduce(function (a, x) { return a + x.load; }, 0) / prev.length;
         st.maxAcwr = Math.max(st.maxAcwr, w.load / chronic);
       }
@@ -471,7 +549,39 @@ var Plan = (function () {
     return st;
   }
 
-  function setDur(s, dur) { s.dur = dur; s.load = Math.round(dur * s.effort); }
+  function setDur(s, dur) { s.dur = dur; s.effort = effortFor(s) || s.effort; s.load = Math.round(dur * s.effort); }
+
+  /* ---------- F21: adjustments accepted from the RPE advice ---------- */
+  function sidOf(s) { return s.date + '|' + s.type + (s.pm ? '|pm' : ''); }
+  function requal(s) {
+    var m = qualityMinutes({ reps: s.reps, rec: s.rec }, s.repSec);
+    s.cooldown = m.cooldown;
+    setDur(s, m.total);
+  }
+  /** Tempo at the slow end of its range (target = slow edge). */
+  function slowEnd(s) { s.pace.mid = s.pace.slow; s.slowEnd = true; }
+  /** list: [{ sid, tip, n }] — X: two-thirds of the hills · T: slow end of the range · RP: one rep fewer · drop: no session.
+   *  n = rep count shown in the advice (the session as the runner saw it, after load control). */
+  function applyAdjust(week, list) {
+    (list || []).forEach(function (a) {
+      var i = -1;
+      week.sessions.forEach(function (s, j) { if (sidOf(s) === a.sid) i = j; });
+      if (i < 0) return;
+      var s = week.sessions[i];
+      if (a.tip === 'drop') {
+        if (s.type !== 'E') return;
+        week.sessions.splice(i, 1);
+        week.dropped = true;
+        return;
+      }
+      var n = parseInt(a.n, 10);
+      if (a.tip === 'X' && s.type === 'X') { s.reps = Math.max(1, n > 0 ? Math.min(n, s.reps) : Math.round(s.reps * 2 / 3)); s.fmt = null; requal(s); }
+      else if (a.tip === 'RP' && s.type === 'RP') { s.reps = Math.max(1, n > 0 ? Math.min(n, s.reps) : s.reps - 1); requal(s); }
+      else if (a.tip === 'T' && s.type === 'T') slowEnd(s);
+      else return;
+      s.adjusted = true;
+    });
+  }
 
   function buildRaceWeek(week, D, S, inp, pc, racePace) {
     var used = {};
@@ -565,18 +675,19 @@ var Plan = (function () {
       var n1 = byDate[iso(addDays(d, 1))], n2 = byDate[iso(addDays(d, 2))];
       if (isQ(cur.s.type) && n1 && isQ(n1.s.type)) issues.push({ code: 'consecutiveQuality', date: ds });
       if (cur.s.type === 'X' && ((n1 && isQ(n1.s.type)) || (n2 && isQ(n2.s.type)))) issues.push({ code: 'xRecovery', date: ds });
-      if (plan.runs === 3 && cur.w.phase !== 'race' && n1 && n1.w.phase !== 'race') issues.push({ code: 'noRestDay', date: ds });
+      var wRuns = cur.w.runs || plan.runs, lt2 = cur.w.lt2 || plan.paces.lt2, easyFast = cur.w.easyFast || plan.paces.easyFast;
+      if (wRuns === 3 && cur.w.phase !== 'race' && n1 && n1.w.phase !== 'race' && (n1.w.runs || plan.runs) === 3) issues.push({ code: 'noRestDay', date: ds });
       if (cur.s.type === 'RP' && cur.w.phase !== 'specific') issues.push({ code: 'racePaceTooEarly', date: ds });
       if (cur.s.type === 'T') {
         if (cur.w.phase !== 'race' && (cur.s.thresholdMin < 15 || cur.s.thresholdMin > 30)) issues.push({ code: 'thresholdVolume', date: ds });
-        if (cur.s.pace.fast < plan.paces.lt2 * 0.99 - 0.5) issues.push({ code: 'tooFast', date: ds });
-        // Tempo pace must follow the PRD curve for this exact rep length.
-        var want = Calc.tempoPace(plan.paces.lt2, cur.s.repSec);
-        if (Math.abs(cur.s.pace.mid - want.mid) > 0.5 || Math.abs(cur.s.pace.fast - want.fast) > 0.5 || Math.abs(cur.s.pace.slow - want.slow) > 0.5) {
+        if (cur.s.pace.fast < lt2 * 0.99 - 0.5) issues.push({ code: 'tooFast', date: ds });
+        // Tempo pace must follow the PRD curve for this exact rep length (F21: or its slow end when the runner chose it).
+        var want = Calc.tempoPace(lt2, cur.s.repSec), wantMid = cur.s.slowEnd ? want.slow : want.mid;
+        if (Math.abs(cur.s.pace.mid - wantMid) > 0.5 || Math.abs(cur.s.pace.fast - want.fast) > 0.5 || Math.abs(cur.s.pace.slow - want.slow) > 0.5) {
           issues.push({ code: 'tempoPace', date: ds });
         }
       }
-      if ((cur.s.type === 'E' || cur.s.type === 'L') && cur.s.pace.fast < plan.paces.easyFast - 0.5) issues.push({ code: 'tooFast', date: ds });
+      if ((cur.s.type === 'E' || cur.s.type === 'L') && cur.s.pace.fast < easyFast - 0.5) issues.push({ code: 'tooFast', date: ds });
     });
     plan.weeks.forEach(function (w) {
       if (w.phase === 'race') return;
@@ -585,9 +696,9 @@ var Plan = (function () {
       if (L && !w.longTrimmed && runs.some(function (s) { return s !== L && s.dur > L.dur; }) && !(w.k === 1 && (plan.raceKey === 'half' || plan.raceKey === 'marathon'))) issues.push({ code: 'longNotLongest', week: w.index });
       if (inp && inp.maxWeekly && w.total > inp.maxWeekly) issues.push({ code: 'overMax', week: w.index });
       var full = w.firstDay === w.start;
-      if (full && w.phase === 'general') {
+      if (full && w.phase === 'general' && !w.dropped) {
         var want = {}, got = {};
-        TEMPLATES[plan.templateKey].seq.forEach(function (x) { if (x) want[x[0]] = (want[x[0]] || 0) + 1; });
+        TEMPLATES[w.tpl || plan.templateKey].seq.forEach(function (x) { if (x) want[x[0]] = (want[x[0]] || 0) + 1; });
         runs.forEach(function (s) { if (!s.pm) got[s.type] = (got[s.type] || 0) + 1; });
         Object.keys(want).concat(Object.keys(got)).forEach(function (t) {
           if ((want[t] || 0) !== (got[t] || 0)) issues.push({ code: 'typeCount', week: w.index, type: t });
@@ -606,8 +717,9 @@ var Plan = (function () {
 
   return {
     MODEL: MODEL,
-    FORMATS: FORMATS, TEMPLATES: TEMPLATES, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
-    templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues,
+    FORMATS: FORMATS, TEMPLATES: TEMPLATES, effortFor: effortFor, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
+    templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues, weekAfter: weekAfter,
+    isHilly: isHilly, hillFormat: hillFormat, HILLY_PER_KM: HILLY_PER_KM,
     build: build, check: check, isQ: isQ, isRun: isRun,
     toDate: toDate, iso: iso, addDays: addDays, weekday: weekday, daysBetween: daysBetween
   };

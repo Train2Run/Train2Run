@@ -1,5 +1,5 @@
-/* Train2Run — V2 tracking: session keys, RPE feedback, actual load, advice and .ics export.
-   Rules: PRD.md › F12–F15. Pure functions, no DOM. */
+/* Train2Run — tracking: session keys, RPE feedback, actual load, advice, level-up check-ins and .ics export.
+   Rules: PRD.md › F12–F15, F20. Pure functions, no DOM. */
 var Track = (function () {
   'use strict';
 
@@ -64,6 +64,37 @@ var Track = (function () {
     return { reason: reason, from: last, tip: monday ? 'monday' : 'rest', session: monday || null };
   }
 
+  /* ---------- F20: level-up check every 3 full weeks of the general phase ---------- */
+  var CHECK_EVERY = 3, CHECK_QUESTIONS = ['pain', 'fatigue', 'time'];
+  /** [{ id (week end), week (index), due (its Friday), left (general weeks after it) }] */
+  function checkIns(plan) {
+    var gen = plan.weeks.filter(function (w) { return w.phase === 'general' && w.firstDay === w.start; });
+    var out = [];
+    gen.forEach(function (w, i) {
+      if ((i + 1) % CHECK_EVERY) return;
+      out.push({ id: w.end, week: w.index, due: Plan.iso(Plan.addDays(Plan.toDate(w.end), -2)), left: gen.length - 1 - i });
+    });
+    return out;
+  }
+  /** The check-in to answer now: the latest one due on or before today. */
+  function dueCheck(plan, today) {
+    var due = checkIns(plan).filter(function (c) { return c.due <= today; });
+    return due[due.length - 1] || null;
+  }
+  /** Answers { pain, fatigue, time } ('y' / 'n') → 'open' (not all answered), 'up' (all yes) or 'hold'. */
+  function checkResult(a) {
+    a = a || {};
+    if (!CHECK_QUESTIONS.every(function (q) { return a[q] === 'y' || a[q] === 'n'; })) return 'open';
+    return CHECK_QUESTIONS.every(function (q) { return a[q] === 'y'; }) ? 'up' : 'hold';
+  }
+  /** Monday from which one more run can start: the week after the check (or after today if answered late),
+   *  only if at least 2 general-phase weeks are left from then (never just before the specific phase). */
+  function levelUpFrom(plan, today, c) {
+    var from = Plan.weekAfter(today > c.due ? today : c.due);
+    var rest = plan.weeks.filter(function (w) { return w.start >= from && w.phase === 'general'; });
+    return rest.length >= 2 ? from : null;
+  }
+
   /* ---------- F12: .ics (RFC 5545) ---------- */
   function icsText(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
   function bytes(c) {
@@ -99,5 +130,6 @@ var Track = (function () {
   }
 
   return { sid: sid, sessions: sessions, find: find, entry: entry, isDone: isDone, realDur: realDur,
-    actualLoad: actualLoad, series: series, advice: advice, ics: ics, icsText: icsText, fold: fold, HARD: HARD };
+    actualLoad: actualLoad, series: series, advice: advice, ics: ics, icsText: icsText, fold: fold, HARD: HARD,
+    checkIns: checkIns, dueCheck: dueCheck, checkResult: checkResult, levelUpFrom: levelUpFrom, CHECK_QUESTIONS: CHECK_QUESTIONS };
 })();

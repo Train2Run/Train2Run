@@ -135,6 +135,13 @@ var Calc = (function () {
     if (c > 0) out.push({ key: 'cooper', dist: c, sec: 720, vdot: vdot(c, 12) });
     return out.filter(function (r) { return isFinite(r.vdot) && r.vdot > 10 && r.vdot < 95; });
   }
+  /** F23: one test result (race time with optional D+, or half-Cooper / Cooper distance in m) → its result with VDOT, or null. */
+  function testResult(key, value, dplus) {
+    var p = {};
+    if (key === 'halfCooper' || key === 'cooper') p[key] = value;
+    else { p['t' + key] = value; p['d' + key] = dplus; }
+    return results(p)[0] || null;
+  }
   /** The result closest in distance to the target race. */
   function bestResult(profile, raceKey) {
     var all = results(profile);
@@ -240,12 +247,14 @@ var Calc = (function () {
     for (var i = 0; i < TIERS.length; i++) if (pct >= TIERS[i]) return i;
     return TIERS.length - 1;
   }
-  /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, level, refKey (result used for the VDOT) } */
+  /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, level, refKey (result used for the VDOT),
+   *        weeksDone (F23: weeks already trained when the VDOT comes from a re-test; only the rest of the curve is still to gain) } */
   function success(inp) {
     var dist = DIST[inp.raceKey], hill = hillFactor(inp.dplus, dist);
     var bias = inp.raceKey === 'marathon' && SHORT_REF[inp.refKey] ? MARATHON_BIAS : 0;
     var today = predictSec(dist, inp.vdot) * hill * (1 + bias);
-    var gain = gainPct(inp.level, inp.weeks, inp.runs);
+    var done = Math.max(0, Math.min(inp.weeks, inp.weeksDone || 0));
+    var gain = Math.max(0, gainPct(inp.level, inp.weeks, inp.runs) - gainPct(inp.level, done, inp.runs));
     var projected = predictSec(dist, inp.vdot * (1 + gain / 100)) * hill * (1 + bias);
     var sd = spreadFor(inp.raceKey, inp.level);
     var gap = (inp.targetSec - projected) / projected;
@@ -265,7 +274,7 @@ var Calc = (function () {
     hillFactor: hillFactor, HILL_K: HILL_K, HILL_MIN_PER_KM: HILL_MIN_PER_KM,
     bandFor: bandFor, repPace: repPace, tempoPct: tempoPct, tempoPace: tempoPace, recoveryFor: recoveryFor, EASY: EASY,
     parseTime: parseTime, fmtPace: fmtPace, fmtTime: fmtTime, fmtMinutes: fmtMinutes, pad: pad,
-    results: results, bestResult: bestResult, paces: paces, heartRates: heartRates,
+    results: results, testResult: testResult, bestResult: bestResult, paces: paces, heartRates: heartRates,
     gainPct: gainPct, spreadFor: spreadFor, success: success, tierFor: tierFor, phi: phi,
     GAIN: GAIN, RUN_FACTOR: RUN_FACTOR, MARATHON_BIAS: MARATHON_BIAS
   };
