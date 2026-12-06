@@ -742,7 +742,7 @@
   var GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search', FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
   var RUN_TYPES = ['E', 'L', 'T', 'X', 'RP', 'SPR', 'RACE'], HARD = ['T', 'X', 'RP', 'RACE'];
   var USUAL = [['nrMorning', '07:00'], ['nrNoon', '12:00'], ['nrEvening', '18:00']];
-  var FUEL_MIN = 90, FUEL_RACE_MIN = 60; // F28: a session of 1 h 30 or more, a race of 1 h or more
+  var FUEL_STRONG_MIN = 60; // F28: the fuel button is always there, highlighted beyond 1 h
   var wx = { key: '', data: null, at: 0, err: '', busy: '' }; // forecast cache (this visit only)
   var herePos = null;  // "my location": this visit only, never saved
   var nrPick = 0;      // which upcoming session the card shows
@@ -882,8 +882,9 @@
   }
 
   /* F28: fuel button (Fuel2Run, prefilled through the link) */
-  function needsFuel(s) {
-    return s.type === 'RACE' ? (state.plan.targetSec || 0) >= FUEL_RACE_MIN * 60 : isRun(s) && s.dur >= FUEL_MIN;
+  /** Highlighted button when the session (or the race's target time) lasts more than 1 h. */
+  function fuelStrong(s) {
+    return (s.type === 'RACE' ? (state.plan.targetSec || 0) / 60 : s.dur) > FUEL_STRONG_MIN;
   }
   function slotWeather(s) {
     return wx.data && wx.key === placeKey(place()) ? Outfit.atSlot(wx.data, s.date, sessTime(s)) : null;
@@ -891,7 +892,15 @@
   function linkType(s) { return s.type === 'RACE' ? 'race' : s.type === 'SPR' ? 'E' : s.type; }
   /** F29: only what is known, after the # (never sent to a server). */
   function fuelHref(s) {
-    var plan = state.plan, pr = state.profile, q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]];
+    var q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]].concat(sessionParams(s));
+    var w = slotWeather(s);
+    if (w) q.push(['temp', Math.round(w.temperature)]);
+    q.push(['lang', LANG]);
+    return FUEL_URL + '#' + q.map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&');
+  }
+  /** Duration, distance, D+ and profile: what Fuel2Run needs. Also sent to Dress2Run, which passes it on to Fuel2Run. */
+  function sessionParams(s) {
+    var plan = state.plan, pr = state.profile, q = [];
     if (s.type === 'RACE') {
       q.push(['dur', Math.round(plan.targetSec / 60)], ['km', Math.round(Calc.DIST[plan.raceKey] / 100) / 10]);
       if (parseFloat(state.race.dplus) > 0) q.push(['dplus', Math.round(parseFloat(state.race.dplus))]);
@@ -899,22 +908,20 @@
       q.push(['dur', Math.round(s.dur)]);
       if (s.pace && s.pace.fast && s.pace.slow) q.push(['km', Math.round(s.dur * 60 / ((s.pace.fast + s.pace.slow) / 2) * 10) / 10]);
     }
-    var w = slotWeather(s);
-    if (w) q.push(['temp', Math.round(w.temperature)]);
     [['weight', pr.weight], ['age', pr.age], ['vo2', pr.vo2], ['hrMax', pr.hrMax]].forEach(function (x) {
       var v = parseFloat(String(x[1]).replace(',', '.'));
       if (v > 0) q.push([x[0], v]);
     });
-    q.push(['lang', LANG]);
-    return FUEL_URL + '#' + q.map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&');
+    return q;
   }
   function fuelHtml(s) {
-    if (!needsFuel(s)) return '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>';
-    return '<a class="btn-primary nr-fuel" data-fuel="' + esc(Track.sid(s)) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
-      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a>';
+    var strong = fuelStrong(s);
+    return '<div class="nr-fuel-row"><a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-fuel" data-fuel="' + esc(Track.sid(s)) + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
+      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a>' +
+      (strong ? '' : '<span class="muted small">' + esc(t('nrShort')) + '</span>') + '</div>';
   }
   function dressHref(s) {
-    var q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]];
+    var q = [['src', 'train'], ['date', s.date], ['time', sessTime(s)], ['type', linkType(s)]].concat(sessionParams(s));
     if (state.next.city && !herePos) q.push(['city', state.next.city.name]);
     q.push(['lang', LANG]);
     return DRESS_URL + '#' + q.map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&');
