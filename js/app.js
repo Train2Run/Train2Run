@@ -15,7 +15,7 @@
     saved: [],         // F17: saved plans
     currentId: null,   // saved plan the workspace was opened from / saved to
     calMonth: '',      // F11: month shown in the calendar (YYYY-MM)
-    planView: 'list',  // Plan tab: 'list' (weeks) or 'month' (calendar)
+    planView: 'month', // Plan tab: 'month' (calendar, the default) or 'list' (weeks)
     // V3: what happened during the plan. Answers to the level-up checks (F20, by check id), "one more run"
     // changes with the week setup used before them, re-tests (F23) and accepted advice (F21).
     journal: { checks: {}, levelUps: [], retests: [], adjust: [], rotChanges: [], moves: {}, times: {} },
@@ -753,9 +753,9 @@
     else {
       var month = state.planView === 'month';
       html += '<div class="seg seg-small view-switch" role="group" aria-label="' + esc(t('viewLabel')) + '">' +
-        '<button type="button" data-view="list" class="' + (month ? '' : 'on') + '">' + esc(t('viewList')) + '</button>' +
-        '<button type="button" data-view="month" class="' + (month ? 'on' : '') + '">' + esc(t('viewMonth')) + '</button></div>' +
-        (month ? calHtml(state.plan) : planHtml(state.plan));
+        '<button type="button" data-view="month" class="' + (month ? 'on' : '') + '">' + esc(t('viewMonth')) + '</button>' +
+        '<button type="button" data-view="list" class="' + (month ? '' : 'on') + '">' + esc(t('viewList')) + '</button></div>' +
+        planHeadHtml(state.plan) + (month ? calHtml(state.plan) : planHtml(state.plan));
     }
     el.innerHTML = html;
     open.forEach(function (id) { var d = el.querySelector('details[data-sid="' + id + '"]'); if (d) d.open = true; });
@@ -1422,8 +1422,12 @@
       '<h3>' + esc(title) + '</h3><button type="button" class="btn-outline small" data-cal="1" aria-label="' + esc(t('calNext')) + '"' + (i >= months.length - 1 ? ' disabled' : '') + '>›</button></div>' +
       '<p class="muted small">' + esc(t('calHint')) + '</p><div class="cal">';
     for (var w = 0; w < 7; w++) h += '<div class="cal-wd">' + esc(t('wd' + w)) + '</div>';
+    h += '<div class="cal-wd cal-tot">' + esc(t('calTotal')) + '</div>';
+    var byStart = {};
+    plan.weeks.forEach(function (x) { byStart[x.start] = x; });
     for (var d = start; d <= end; d = Plan.addDays(d, 1)) {
       var ds = Plan.iso(d), inPlan = ds >= plan.startDate && ds <= plan.raceDate;
+      if (Plan.weekday(d) === 0 && d > start) h += calWeekCell(byStart[Plan.iso(Plan.addDays(d, -7))]);
       var cls = 'cal-day' + (d.getMonth() !== m - 1 ? ' out' : '') + (inPlan ? '' : ' off') + (ds === today ? ' today' : '');
       h += '<div class="' + cls + '"><span class="cal-n">' + d.getDate() + '</span>';
       (byDate[ds] || []).forEach(function (s) {
@@ -1433,7 +1437,13 @@
       });
       h += '</div>';
     }
-    return h + '</div>';
+    return h + calWeekCell(byStart[Plan.iso(Plan.addDays(end, -6))]) + '</div>';
+  }
+  /** Right of each calendar row: the week's training time and load (empty outside the plan). */
+  function calWeekCell(w) {
+    if (!w) return '<div class="cal-tot cal-tot-day"></div>';
+    return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + ' · ' + Calc.fmtMinutes(w.total) + ' · ' + t('load', { n: num(w.load) })) + '">' +
+      '<b><span class="full">' + esc(Calc.fmtMinutes(w.total)) + '</span><span class="short">' + esc(Calc.fmtMinutes(w.total).replace(/\s+/g, '')) + '</span></b><span class="cal-load"><span class="cal-lw">' + esc(t('calLoad')) + ' </span>' + esc(num(w.load)) + '</span></div>';
   }
 
   /* ---------- F15: tracking (planned vs actual load) ---------- */
@@ -1582,14 +1592,14 @@
       : '';
   }
 
-  function planHtml(plan) {
+  /** Top of the Plan tab, the same in Month and List: title, week pattern, warnings, load check. */
+  function planHeadHtml(plan) {
     var total = plan.weeks.reduce(function (a, w) { return a + w.total; }, 0);
     var title = state.race.name ? esc(state.race.name) : esc(t('d' + plan.raceKey));
     var h = '<div class="summary"><h2>' + title + '</h2><span class="muted">' +
       esc(t('planSummary', { weeks: plan.weeks.length, start: fmtDate(plan.startDate), race: fmtDate(plan.raceDate) })) +
       '</span><span class="muted">' + esc(t('totalTime', { t: Calc.fmtMinutes(total) })) + '</span></div>';
 
-    h += weekLineHtml(plan);
     var warns = []; // (sessions moved onto the runner's days: no banner, the plan just shows them there)
     plan.warnings.forEach(function (w) {
       if (w.code === 'daysRules') warns.push(t('w_daysRules', { rules: w.rules.map(function (r) { return t('rule_' + r); }).join(', ') }));
@@ -1601,8 +1611,11 @@
     if (issues.length) warns.push(t('qualityWarn', { list: issues.map(function (i) { return t('q_' + i.code, { n: i.week }); }).join(', ') }));
     warns.forEach(function (w) { h += '<div class="box warn">' + esc(w) + '</div>'; });
     if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) h += '<div class="box ok">' + esc(t('hillyPlan')) + '</div>';
-    h += loadHtml(plan);
-
+    return h + weekLineHtml(plan) + loadHtml(plan); // two lines of the same look, one after the other
+  }
+  /** List view: the weeks. */
+  function planHtml(plan) {
+    var h = '';
     // This week and the next are open; the others are folded (open on tap, kept open while the page lives).
     var today = todayIso(), cur = 0;
     while (cur < plan.weeks.length - 1 && plan.weeks[cur].end < today) cur++;
@@ -1622,9 +1635,11 @@
     for (var d = 0; d < 7; d++) {
       var x = map[d], f = x && x[1] ? Plan.FORMATS[Plan.hillFormat(x[1], hilly)] : null, p = ppg[d];
       var main = x || p ? (x ? x[0] : 'PPG') : 'rest';
+      // Full name, or the short one on a phone ("Foot.", "SL")
+      var nm = function (k) { return '<span class="full">' + esc(t('n_' + k)) + '</span><span class="short">' + esc(t('s_' + k)) + '</span>'; };
       cells += '<div class="wk-d"><span class="wk-n">' + esc(t('wd' + d)) + '</span><span class="tag tag-' + main + '">' +
-        esc(t(main === 'rest' ? 'n_rest' : 'n_' + main)) + '</span>' + (f ? '<small>' + esc(f.reps + ' × ' + fmtLen(f.dur)) + '</small>' : '') +
-        (x && p ? '<span class="tag tag-PPG" title="' + esc(t('afterRun')) + '">+ ' + esc(t('n_PPG')) + '</span>' : '') + '</div>';
+        (main === 'rest' ? esc(t('n_rest')) : nm(main)) + '</span>' + (f ? '<small>' + esc(f.reps + '×' + fmtLen(f.dur)) + '</small>' : '') +
+        (x && p ? '<span class="tag tag-PPG" title="' + esc(t('afterRun')) + '">+ ' + nm('PPG') + '</span>' : '') + '</div>';
     }
     return '<div class="wk">' + cells + '</div>';
   }
@@ -1671,7 +1686,7 @@
         (f ? ' ' + esc(f.reps + '×' + fmtLen(f.dur)) : '') + (x && ppg[d] ? ' + ' + esc(t('s_PPG')) : '') + '</span></span>';
     }
     var later = last > todayIso() && state.journal.rotChanges.some(function (u) { return u.from === last; });
-    return '<div class="week-line"><span class="wl-t">' + esc(t('weekLine')) + (later ? ' <span class="muted">(' + esc(t('weekLineFrom', { d: fmtShort(last) })) + ')</span>' : '') + '</span>' +
+    return '<div class="week-line plan-info"><span class="wl-t">' + esc(t('weekLine')) + (later ? ' <span class="muted">(' + esc(t('weekLineFrom', { d: fmtShort(last) })) + ')</span>' : '') + '</span>' +
       items + '<button type="button" class="link small" data-action="editWeek">' + esc(t('editWeek')) + '</button></div>';
   }
 
@@ -1692,7 +1707,7 @@
     var adapted = plan.weeks.reduce(function (a, w) { return a + w.sessions.filter(function (s) { return s.adapted; }).length; }, 0);
     if (adapted) items.push(t('loadAdapted', { n: adapted }));
     // One line; the figures on tap (open by default when something is off).
-    return '<details class="box fold ' + (bad ? 'warn' : 'ok') + '"' + keepOpen('load', bad) + '><summary><strong>' + esc(t(bad ? 'loadTitleBad' : 'loadTitle')) + '</strong></summary>' +
+    return '<details class="box fold plan-info ' + (bad ? 'warn' : 'ok') + '"' + keepOpen('load', bad) + '><summary><strong>' + esc(t(bad ? 'loadTitleBad' : 'loadTitle')) + '</strong></summary>' +
       '<ul>' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
   }
 

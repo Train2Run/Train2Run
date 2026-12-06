@@ -208,16 +208,25 @@ button:disabled { opacity: 0.4; cursor: default; }
 .rot-form { margin: 4px 0 14px; }
 .rot-form .box.warn { margin: 8px 0 0; }
 .rot-later { margin: 8px 0 0; font-size: 0.82rem; font-weight: 600; color: var(--green-dark); }
-.week-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--green-line); background: var(--green-soft); border-radius: var(--radius); font-size: 0.82rem; }
+.week-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; border: 1px solid var(--green-line); background: var(--green-soft); border-radius: var(--radius); }
+/* Week pattern and load check: two lines of the same look above the calendar or the weeks */
+.plan-info { margin: 0 0 8px; padding: 8px 12px; font-size: 0.85rem; line-height: 1.4; }
+.plan-info + :not(.plan-info) { margin-top: 14px; }
+.plan-info .wl-t, .plan-info > summary strong { font-weight: 700; color: var(--green-dark); }
+.box.warn.plan-info > summary strong { color: inherit; }
 .week-line .wl-t { font-weight: 700; color: var(--green-dark); }
 .week-line .wl-d { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .week-line .wl-d b { font-size: 0.72rem; text-transform: uppercase; color: var(--muted); }
 .week-line .tag { font-size: 0.72rem; padding: 2px 5px; }
 .week-line .link { margin-left: auto; }
-@container (max-width: 480px) {
+.wk-d .short { display: none; }
+/* Phone (form step 3): short names ("Foot.", "SL") so no word is cut letter by letter */
+@media (max-width: 560px) {
   .wk { gap: 2px; }
-  .wk-d { padding: 3px 2px; }
-  .wk-d .tag, .wk-d small { font-size: 0.56rem; letter-spacing: -0.2px; }
+  .wk-d { padding: 3px 1px; }
+  .wk-d .tag, .wk-d small { font-size: 0.56rem; letter-spacing: -0.3px; padding: 2px 1px 2px 2px; border-left-width: 2px; overflow-wrap: normal; }
+  .wk-d .full { display: none; }
+  .wk-d .short { display: inline; }
 }
 
 /* Saved plans */
@@ -259,7 +268,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 /* Calendar */
 .cal-head { display: flex; align-items: center; gap: 12px; }
 .cal-head h3 { margin: 0; font-size: 1.1rem; text-transform: capitalize; min-width: 170px; text-align: center; }
-.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin-top: 6px; }
+.cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 0.9fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin-top: 6px; }
 .cal-wd { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--muted); padding: 6px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--page); }
 .cal-day { min-height: 92px; padding: 4px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cal-day.out { background: var(--page); }
@@ -268,19 +277,32 @@ button:disabled { opacity: 0.4; cursor: default; }
 .cal-day.today { box-shadow: inset 0 0 0 2px var(--green); }
 .cal-day.today .cal-n { color: var(--green-dark); font-weight: 800; }
 .cal-n { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
+/* Right column: each week's training time and load */
+.cal-tot { background: var(--page); text-align: right; }
+.cal-tot-day { padding: 6px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; font-size: 0.75rem; min-width: 0; overflow-wrap: anywhere; }
+.cal-tot-day b { color: var(--ink); }
+.cal-load { color: var(--muted); }
 .chip { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.72rem; font-weight: 700; line-height: 1.25; padding: 3px 5px; border: 0; border-left: 3px solid; border-radius: var(--radius-small); cursor: pointer; overflow-wrap: break-word; }
 .panel.result { container-type: inline-size; }
 .chip .short { display: none; }
-@container (max-width: 480px) {
-  .chip .full { display: none; }
-  .chip .short { display: inline; }
-  .chip { font-size: 0.56rem; letter-spacing: -0.2px; padding: 2px 1px 2px 2px; }
-  .cal-day { padding: 2px 1px; }
-}
+.cal-tot-day .short { display: none; }
+.cal-tot-day b { white-space: nowrap; }
+/* Narrow panel first, then phone: the phone rules come last so they win */
 @container (max-width: 620px) {
   .cal-day { min-height: 70px; padding: 2px; }
   .chip { font-size: 0.6rem; padding: 2px 2px 2px 3px; border-left-width: 2px; }
   .cal-wd { padding: 4px 2px; font-size: 0.62rem; }
+  .cal-tot-day { font-size: 0.62rem; padding: 3px; }
+}
+@container (max-width: 480px) {
+  .chip .full { display: none; }
+  .chip .short { display: inline; }
+  .chip { font-size: 0.56rem; letter-spacing: -0.2px; padding: 2px 1px 2px 2px; overflow-wrap: normal; }
+  .cal { grid-template-columns: repeat(7, minmax(0, 1fr)) minmax(0, 0.72fr); }
+  .cal-day { padding: 2px 1px; }
+  .cal-tot-day { font-size: 0.56rem; padding: 2px 1px; }
+  .cal-lw, .cal-tot-day .full { display: none; }
+  .cal-tot-day .short { display: inline; }
 }
 .chip:hover { filter: brightness(0.96); outline: 1px solid var(--line-strong); }
 .chip.done { opacity: 0.7; }
