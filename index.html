@@ -76,6 +76,25 @@
           <label class="field"><span data-i18n="age"></span><input type="number" min="0" class="w-m" data-bind="profile.age"></label>
           <label class="field"><span data-i18n="vo2"></span><input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
         </div>
+        <div class="field"><span class="lbl" data-i18n="hrTitle"></span>
+          <div class="row">
+            <label class="field"><span data-i18n="hrMax"></span><input type="number" min="0" class="w-m" data-bind="profile.hrMax"></label>
+            <label class="field"><span data-i18n="hrLT1"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT1"></label>
+            <label class="field"><span data-i18n="hrLT2"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT2"></label>
+          </div>
+        </div>
+        <div class="field"><span class="lbl" data-i18n="level"></span>
+          <div class="seg" data-bind="profile.level">
+            <button type="button" data-value="beginner" data-i18n="beginner"></button>
+            <button type="button" data-value="intermediate" data-i18n="intermediate"></button>
+            <button type="button" data-value="advanced" data-i18n="advanced"></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Recent races -->
+      <h2 class="step" data-i18n="s3Title"></h2>
+      <section class="card">
         <div class="field"><span class="lbl" data-i18n="resultsTitle"></span>
           <div class="row">
             <div class="race-res">
@@ -101,24 +120,10 @@
           </div>
           <small class="hint" data-i18n="timeHint"></small>
         </div>
-        <div class="field"><span class="lbl" data-i18n="hrTitle"></span>
-          <div class="row">
-            <label class="field"><span data-i18n="hrMax"></span><input type="number" min="0" class="w-m" data-bind="profile.hrMax"></label>
-            <label class="field"><span data-i18n="hrLT1"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT1"></label>
-            <label class="field"><span data-i18n="hrLT2"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT2"></label>
-          </div>
-        </div>
-        <div class="field"><span class="lbl" data-i18n="level"></span>
-          <div class="seg" data-bind="profile.level">
-            <button type="button" data-value="beginner" data-i18n="beginner"></button>
-            <button type="button" data-value="intermediate" data-i18n="intermediate"></button>
-            <button type="button" data-value="advanced" data-i18n="advanced"></button>
-          </div>
-        </div>
       </section>
 
-      <!-- 3. Training week -->
-      <h2 class="step" data-i18n="s3Title"></h2>
+      <!-- 4. Training week -->
+      <h2 class="step" data-i18n="s4Title"></h2>
       <section class="card">
         <div class="field"><span class="lbl" data-i18n="runs"></span>
           <div class="seg" data-bind="prefs.runs" data-num>
@@ -132,6 +137,7 @@
             <button type="button" data-value="A" data-i18n="optA"></button>
             <button type="button" data-value="B" data-i18n="optB"></button>
           </div>
+          <small class="hint" id="hillyHint"></small>
         </div>
         <div class="row">
           <div class="field"><span class="lbl" data-i18n="ppg"></span>

@@ -282,3 +282,42 @@ button:disabled { opacity: 0.4; cursor: default; }
 .chart .hit:hover { fill: rgba(36, 36, 40, 0.05); }
 .legend { display: flex; gap: 16px; font-size: 0.8rem; color: var(--ink); margin-bottom: 4px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+
+/* V3: check-ins (F20), applied advice (F21), re-tests (F23) */
+.box.check { background: var(--white); border-color: var(--green); color: var(--ink); }
+.box.check p { margin: 6px 0 0; }
+.chk-q { list-style: none; margin: 8px 0 0; padding: 0; }
+.chk-q li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); }
+.chk-q li:first-child { border-top: 0; }
+.chk-q .seg { flex-shrink: 0; }
+.box.check .link + .link { margin-left: 12px; }
+.adv-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
+.adapted.adj { background: var(--orange-soft); color: var(--orange-ink); border-color: var(--orange-line); }
+.pill-up { margin-left: 6px; align-self: center; white-space: nowrap; }
+.retest { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); }
+.retest .sec { margin-top: 0; }
+.rt-list { list-style: none; margin: 6px 0; padding: 0; font-size: 0.86rem; }
+.rt-list li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+.rt-list li:first-child { border-top: 0; }
+.rt-form { align-items: flex-end; }
+.rt-form select { border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: 7px 6px; background: var(--white); font: inherit; min-height: 36px; }
+.small.err { color: var(--red-ink); }
+#printArea { display: none; }
+
+/* F24: print — only the plan, as a clean list */
+@media print {
+  @page { margin: 12mm; }
+  body { background: #fff; }
+  body > .app, .modal-back { display: none !important; }
+  #printArea { display: block; font: 10pt/1.35 Inter, system-ui, sans-serif; color: #000; }
+  #printArea h1 { font-size: 16pt; margin: 0 0 4px; color: #1f6640; font-style: italic; }
+  #printArea p { margin: 0 0 8px; }
+  .pw { width: 100%; border-collapse: collapse; margin: 0 0 10px; page-break-inside: avoid; table-layout: fixed; }
+  .pw .pt { width: 30%; }
+  .pw caption { text-align: left; font-weight: 700; padding: 4px 0; border-bottom: 1.5px solid #1f6640; }
+  .pw td { padding: 3px 6px 3px 0; border-bottom: 1px solid #ddd; vertical-align: top; }
+  .pw .pd { width: 52px; white-space: nowrap; }
+  .pw .pn { white-space: nowrap; text-align: right; width: 56px; }
+  .pw .pc { width: 18px; text-align: center; }
+  .pf { color: #666; font-size: 8pt; }
+}
