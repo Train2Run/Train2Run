@@ -1534,7 +1534,7 @@
       // Phase of the row (the plan week of its first session): full name, short on a phone
       (w.phase ? '<span class="phase phase-' + w.phase + ' cal-ph"><span class="full">' + esc(t('phc_' + w.phase)) + '</span><span class="short">' + esc(t('phs_' + w.phase)) + '</span></span>' : '') +
       '<b><span class="full">' + esc(run) + '</span><span class="short">' + esc(run.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calRun')) + '</span></b>' +
-      '<span class="cal-thr"><span class="full">' + esc(q) + '</span><span class="short">' + esc(q.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calQual')) + '</span> (' + pct + ' %)</span>' +
+      '<span class="cal-thr"><span class="full">' + esc(q) + '</span><span class="short">' + esc(q.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calQual')) + '</span> <span class="cal-pct">(' + pct + ' %)</span></span>' +
       (km ? '<span class="cal-km">' + esc(km) + '</span>' : '') +
       '<span class="cal-load"><span class="cal-lw">' + esc(t('calLoad')) + ' </span>' + esc(num(w.load)) + '</span></div>';
   }
