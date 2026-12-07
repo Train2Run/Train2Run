@@ -197,7 +197,8 @@ var I18N = {
     adv_monday: 'Drop the easy run on Monday {d}.',
     adv_rest: 'Take an extra rest day before your next session.',
     calHint: 'Click a session to open it and give your feedback.', calTotal: 'Total', calLoad: 'load', calRun: 'running', calQual: 'quality', runWeek: '{d} running', qualPct: '{p} % quality', qualMin: '{d} quality', withPpg: '{d} with strength (PPG)', kmTarget: 'target distance {d}', calPrev: 'Previous month', calNext: 'Next month',
-    trWeek: 'Load per week', trCum: 'Cumulative load', trPlanned: 'Target', trActual: 'Actual',
+    trWeek: 'Load per week', trCum: 'Cumulative load',
+    volTitle: 'Distance and time per week', volDurAxis: 'time', volLeft: 'left axis', volRight: 'right axis', trPlanned: 'Target', trActual: 'Actual',
     trDone: 'Sessions done', trWeekCol: 'Week', trRunCol: 'Running', trQualCol: 'Quality', trKmCol: 'Distance', trLoadPCol: 'Target load', trLoadACol: 'Actual load', trEmpty: 'Mark sessions as done and rate them (RPE) to see your actual load next to the target load.',
     trSummary: 'Done so far: {a} of {p} target load units ({pct}%) · sessions done: {d} of {n}.',
     // V3
@@ -453,7 +454,8 @@ var I18N = {
     adv_monday: 'Supprime le footing du lundi {d}.',
     adv_rest: 'Prends un jour de repos de plus avant ta prochaine séance.',
     calHint: 'Clique sur une séance pour l’ouvrir et noter ton ressenti.', calTotal: 'Total', calLoad: 'charge', calRun: 'CAP', calQual: 'qualité', runWeek: '{d} CAP', qualPct: '{p} % qualité', qualMin: '{d} qualité', withPpg: '{d} avec la PPG', kmTarget: 'distance cible {d}', calPrev: 'Mois précédent', calNext: 'Mois suivant',
-    trWeek: 'Charge par semaine', trCum: 'Charge cumulée', trPlanned: 'Visée', trActual: 'Réelle',
+    trWeek: 'Charge par semaine', trCum: 'Charge cumulée',
+    volTitle: 'Distance et durée par semaine', volDurAxis: 'durée', volLeft: 'axe gauche', volRight: 'axe droit', trPlanned: 'Visée', trActual: 'Réelle',
     trDone: 'Séances faites', trWeekCol: 'Semaine', trRunCol: 'Durée CAP', trQualCol: 'Qualité', trKmCol: 'Distance', trLoadPCol: 'Charge visée', trLoadACol: 'Charge réelle', trEmpty: 'Coche les séances faites et note-les (RPE) pour voir ta charge réelle à côté de la charge visée.',
     trSummary: 'Réalisé : {a} sur {p} unités de charge visées ({pct} %) · séances faites : {d} sur {n}.',
     // V3

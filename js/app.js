@@ -1569,6 +1569,75 @@
   function legendHtml() {
     return '<div class="legend"><span><i style="background:' + C_PLAN + '"></i>' + esc(t('trPlanned')) + '</span><span><i style="background:' + C_ACT + '"></i>' + esc(t('trActual')) + '</span></div>';
   }
+  /* Distance & time per week: target km on the left axis, running time and quality time on the right axis.
+     Both axes share the same 4 gridlines (each picks a round step so that 4 steps cover its maximum). */
+  var C_KM = '#257de0', C_RUN = '#f47230', C_QUAL = '#00b894';
+  function stepFor(max, steps) {
+    for (var i = 0; i < steps.length; i++) if (steps[i] * 4 >= max) return steps[i];
+    return Math.ceil(max / 4 / steps[steps.length - 1]) * steps[steps.length - 1];
+  }
+  function fmtAxisMin(m) { return m === 0 ? '0' : m % 60 ? Math.floor(m / 60) + ' h ' + pad2(m % 60) : (m / 60) + ' h'; }
+  function pad2(v) { return (v < 10 ? '0' : '') + v; }
+  function volChartHtml(plan, W) {
+    var weeks = plan.weeks, n = weeks.length;
+    var D = weeks.map(function (w) { var r = weekRun(w); return { index: w.index, km: w.km, run: r.run, work: r.work, pct: r.pct }; });
+    var hasKm = D.every(function (d) { return typeof d.km === 'number'; });
+    var H = 230, L = hasKm ? 40 : 12, R = 50, B = 26, T = 22, ih = H - T - B, pw = W - L - R, gw = pw / n;
+    var kStep = stepFor(Math.max.apply(null, D.map(function (d) { return d.km || 0; })), [2, 5, 10, 15, 20, 25, 30, 40, 50]);
+    var mStep = stepFor(Math.max.apply(null, D.map(function (d) { return d.run; })), [15, 30, 45, 60, 90, 120, 150, 180]);
+    var g = '';
+    for (var k = 0; k <= 4; k++) {
+      var y = T + ih - ih * k / 4;
+      g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y + '" y2="' + y + '" class="grid' + (k ? '' : ' base') + '"/>';
+      if (hasKm) g += '<text x="' + (L - 6) + '" y="' + (y + 4) + '" class="ax" text-anchor="end">' + esc(num(kStep * k)) + '</text>';
+      g += '<text x="' + (L + pw + 6) + '" y="' + (y + 4) + '" class="ax">' + esc(fmtAxisMin(mStep * k)) + '</text>';
+    }
+    // Axis titles: which axis is which
+    if (hasKm) g += '<text x="' + (L - 6) + '" y="' + (T - 10) + '" class="ax ax-t" text-anchor="end">km</text>';
+    g += '<text x="' + (L + pw + 6) + '" y="' + (T - 10) + '" class="ax ax-t">' + esc(t('volDurAxis')) + '</text>';
+    var every = Math.ceil(n / 12);
+    for (var i = 0; i < n; i++) {
+      if (i % every && i !== n - 1) continue;
+      g += '<text x="' + (L + gw * (i + 0.5)) + '" y="' + (H - 8) + '" class="ax" text-anchor="middle">' + esc((LANG === 'fr' ? 'S' : 'W') + D[i].index) + '</text>';
+    }
+    var series = [];
+    if (hasKm) series.push({ key: 'km', max: kStep * 4, color: C_KM, label: t('trKmCol') });
+    series.push({ key: 'run', max: mStep * 4, color: C_RUN, label: t('trRunCol') });
+    series.push({ key: 'work', max: mStep * 4, color: C_QUAL, label: t('trQualCol') });
+    var starts = [];
+    series.forEach(function (s) {
+      var p = D.map(function (d, i) { return [L + gw * (i + 0.5), T + ih - ih * d[s.key] / s.max]; });
+      g += '<polyline points="' + p.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ') +
+        '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+      g += '<circle cx="' + p[n - 1][0].toFixed(1) + '" cy="' + p[n - 1][1].toFixed(1) + '" r="4" fill="' + s.color + '" stroke="#fff" stroke-width="2"/>';
+      starts.push({ x: p[0][0], p: p, label: s.label });
+    });
+    // Direct labels at the start of each line, over the weeks the text spans: above the line,
+    // or below it when another line runs just above.
+    starts.forEach(function (e) {
+      var x2 = e.x + e.label.length * 7.5;
+      var span = function (pp) { return pp.filter(function (q) { return q[0] <= x2 + gw / 2; }).map(function (q) { return q[1]; }); };
+      var mean = function (ys) { return ys.reduce(function (a, v) { return a + v; }, 0) / ys.length; };
+      var own = span(e.p), top = Math.min.apply(null, own), low = Math.max.apply(null, own);
+      var crowded = starts.some(function (o) {
+        if (o === e) return false;
+        var ys = span(o.p);
+        return mean(ys) < mean(own) && top - Math.max.apply(null, ys) < 20; // runs above, closer than a text line
+      });
+      var y = crowded ? Math.min(low + 17, T + ih - 4) : Math.max(top - 7, T + 10);
+      g += '<text x="' + (e.x - 4).toFixed(1) + '" y="' + y.toFixed(1) + '" class="dlbl halo">' + esc(e.label) + '</text>';
+    });
+    D.forEach(function (d, i) {
+      g += '<rect class="hit" x="' + (L + gw * i) + '" y="' + T + '" width="' + gw + '" height="' + ih + '"><title>' +
+        esc(t('week', { n: d.index }) + (hasKm ? ' · ' + num(d.km) + ' km' : '') + ' · ' + t('runWeek', { d: Calc.fmtMinutes(d.run) }) +
+          ' · ' + t('qualMin', { d: Calc.fmtMinutes(Math.round(d.work)) }) + ' (' + d.pct + ' %)') + '</title></rect>';
+    });
+    var leg = series.map(function (s) {
+      return '<span><i style="background:' + s.color + '"></i>' + esc(s.label) + ' <span class="muted">(' + esc(t(s.key === 'km' ? 'volLeft' : 'volRight')) + ')</span></span>';
+    }).join('');
+    return '<h3 class="sec">' + esc(t('volTitle')) + '</h3><div class="legend">' + leg + '</div>' +
+      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('volTitle')) + '">' + g + '</svg>';
+  }
   function trackHtml(plan) {
     var S = Track.series(plan, state.feedback), n = S.length;
     // Drawn at the panel's real width so text stays at its true size.
@@ -1593,37 +1662,12 @@
       bars += '<rect class="hit" x="' + (L + gw * i) + '" y="' + T + '" width="' + gw + '" height="' + ih + '"><title>' + esc(tip(x)) + '</title></rect>';
     });
 
-    // Cumulative lines (same unit, one axis). Actual stops at the last rated week.
-    var cmax = niceMax(S[n - 1].cumPlanned);
-    var lines = chartFrame(cmax, W, H, L, B, T, n, weekLbl);
-    function pts(key, upto) {
-      var p = [];
-      for (var i = 0; i <= upto; i++) p.push((L + gw * (i + 0.5)).toFixed(1) + ',' + (T + ih - ih * S[i][key] / cmax).toFixed(1));
-      return p;
-    }
-    var pp = pts('cumPlanned', n - 1);
-    lines += '<polyline points="' + pp.join(' ') + '" fill="none" stroke="' + C_PLAN + '" stroke-width="2" stroke-linejoin="round"/>';
-    var lastP = pp[n - 1].split(',');
-    lines += '<text x="' + (+lastP[0] - 6) + '" y="' + (+lastP[1] - 8) + '" class="dlbl" text-anchor="end">' + esc(t('trPlanned')) + '</text>';
-    if (lastRated >= 0) {
-      var pa = pts('cumActual', lastRated);
-      lines += '<polyline points="' + pa.join(' ') + '" fill="none" stroke="' + C_ACT + '" stroke-width="2" stroke-linejoin="round"/>';
-      pa.forEach(function (p) { var c = p.split(','); lines += '<circle cx="' + c[0] + '" cy="' + c[1] + '" r="4" fill="' + C_ACT + '" stroke="#fff" stroke-width="2"/>'; });
-      var la = pa[pa.length - 1].split(',');
-      lines += '<text x="' + (+la[0] + 8) + '" y="' + (+la[1] + 14) + '" class="dlbl">' + esc(t('trActual')) + '</text>';
-    }
-    S.forEach(function (x, i) {
-      lines += '<rect class="hit" x="' + (L + gw * i) + '" y="' + T + '" width="' + gw + '" height="' + ih + '"><title>' +
-        esc(t('week', { n: x.index }) + ' · ' + t('trPlanned') + ' ' + num(x.cumPlanned) + (i <= lastRated ? ' · ' + t('trActual') + ' ' + num(x.cumActual) : '')) + '</title></rect>';
-    });
-
     var tot = S[n - 1], doneN = S.reduce(function (a, x) { return a + x.done; }, 0), cnt = S.reduce(function (a, x) { return a + x.count; }, 0);
     var h = anyRated ? '<p>' + esc(t('trSummary', { a: num(tot.cumActual), p: num(tot.cumPlanned), pct: Math.round(tot.cumActual / tot.cumPlanned * 100), d: doneN, n: cnt })) + '</p>'
       : '<div class="box ok">' + esc(t('trEmpty')) + '</div>';
     h += '<h3 class="sec">' + esc(t('trWeek')) + '</h3>' + legendHtml() +
       '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('trWeek')) + '">' + bars + '</svg>';
-    h += '<h3 class="sec">' + esc(t('trCum')) + '</h3>' + legendHtml() +
-      '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('trCum')) + '">' + lines + '</svg>';
+    h += volChartHtml(plan, W);
     // Per week: running time (no PPG), quality minutes (share of running), target km, then the load columns.
     h += '<div class="scroll-x"><table class="t"><tr><th>' + esc(t('trWeekCol')) + '</th><th>' + esc(t('trRunCol')) + '</th><th>' + esc(t('trQualCol')) +
       '</th><th>' + esc(t('trKmCol')) + '</th><th>' + esc(t('trLoadPCol')) + '</th><th>' + esc(t('trLoadACol')) +

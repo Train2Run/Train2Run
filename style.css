@@ -325,9 +325,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 .chart .grid.base { stroke: var(--line-strong); }
 .chart .ax { fill: var(--muted); font-size: 11px; }
 .chart .dlbl { fill: var(--ink); font-size: 12px; font-weight: 700; }
+.chart .dlbl.halo { stroke: var(--white); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
+.chart .ax-t { font-weight: 600; }
 .chart .hit { fill: transparent; }
 .chart .hit:hover { fill: rgba(36, 36, 40, 0.05); }
-.legend { display: flex; gap: 16px; font-size: 0.8rem; color: var(--ink); margin-bottom: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8rem; color: var(--ink); margin-bottom: 4px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 
 /* V3: check-ins (F20), applied advice (F21), re-tests (F23) */
