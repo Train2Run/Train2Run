@@ -65,13 +65,16 @@
   ok(Math.abs(r310.fast - 266) <= 1 && Math.abs(r310.slow - 274) <= 1 && r310.mid === 270,
     "3 × 10′ → 4'26–4'34, aim 4'30", 'got ' + Calc.fmtPace(r310.fast) + '–' + Calc.fmtPace(r310.slow) + ' aim ' + Calc.fmtPace(r310.mid));
   // Tempo pace: continuous curve through the table's band edges.
-  var anchors = [[45, -1], [60, 1], [180, 3], [300, 6], [720, 9], [30, -1], [900, 9], [360, 6 + 3 * 60 / 420], [600, 6 + 3 * 300 / 420]];
+  var anchors = [[45, -1], [60, 1], [180, 3], [300, 6], [720, 9], [900, 10], [1200, 11], [30, -1], [1500, 11], [360, 6 + 3 * 60 / 420], [600, 6 + 3 * 300 / 420]];
   ok(anchors.every(function (a) { return Math.abs(Calc.tempoPct(a[0]) - a[1]) < 1e-9; }),
-    'Tempo curve: 45″ −1 %, 1′ +1 %, 3′ +3 %, 5′ +6 %, 12′ +9 %, flat outside, linear in between',
+    'Tempo curve: 45″ −1 %, 1′ +1 %, 3′ +3 %, 5′ +6 %, 12′ +9 %, 15′ +10 %, 20′ +11 %, flat outside, linear in between',
     anchors.map(function (a) { return a[0] + 's ' + Calc.tempoPct(a[0]).toFixed(2); }).join(', '));
   var mono2 = true;
-  for (var d = 30; d <= 900; d += 15) if (Calc.tempoPct(d + 15) < Calc.tempoPct(d)) mono2 = false;
+  for (var d = 30; d <= 1500; d += 15) if (Calc.tempoPct(d + 15) < Calc.tempoPct(d)) mono2 = false;
   ok(mono2, 'Tempo pace never gets faster as reps get longer');
+  var tr12 = Calc.tempoPace(300, 720), tr15 = Calc.tempoPace(300, 900), tr20 = Calc.tempoPace(300, 1200);
+  ok(Math.abs(tr12.slow - 327) < 1e-9 && Math.abs(tr15.fast - 327) < 1e-9 && Math.abs(tr15.slow - 333) < 1e-9 && Math.abs(tr20.mid - 333) < 1e-9,
+    'Tempo range ±1 %, slow edge +9 % up to 12′ reps; very long reps: 15′ +9–11 %, 20′ +10–12 %');
   var p45 = Calc.paces(vdotOf('10k', '45:00'));
   ok(TABLE.every(function (row) {
     var pc = Calc.paces(vdotOf('10k', row[0]));
@@ -92,7 +95,13 @@
   ok(Calc.recoveryFor(45) === 15 && Calc.recoveryFor(180) === 60 && Calc.recoveryFor(360) === 90 && Calc.recoveryFor(600) === 120,
     'Recoveries 45″→15″, 3′→1′, 6′→1′30, 10′→2′');
   var hr = Calc.heartRates({ age: 40 });
-  ok(hr.max === 180 && hr.lt1 === 144 && hr.lt2 === 160 && hr.lt1Est && hr.lt2Est, 'HR estimates: age 40 → max 180, LT1 144, LT2 160', JSON.stringify([hr.max, hr.lt1, hr.lt2]));
+  ok(hr.max === 180 && hr.lt1 === 144 && hr.lt2 === 157 && hr.lt1Est && hr.lt2Est, 'HR estimates: age 40 → max 180, LT1 144, LT2 157 (intermediate by default)', JSON.stringify([hr.max, hr.lt1, hr.lt2]));
+  var hrB = Calc.heartRates({ age: 40, level: 'beginner' }), hrI = Calc.heartRates({ age: 40, level: 'intermediate' }), hrA = Calc.heartRates({ age: 40, level: 'advanced' });
+  ok(hrB.lt1 === 139 && hrB.lt2 === 151 && hrI.lt1 === 144 && hrI.lt2 === 157 && hrA.lt1 === 148 && hrA.lt2 === 160,
+    'HR thresholds by level (max 180): beginner 77/84 % → 139/151, intermediate 80/87 % → 144/157, advanced 82/89 % → 148/160',
+    JSON.stringify([[hrB.lt1, hrB.lt2], [hrI.lt1, hrI.lt2], [hrA.lt1, hrA.lt2]]));
+  var hr4 = Calc.heartRates({ age: 40, level: 'beginner', hrLT1: 170, hrLT2: 160 });
+  ok(hr4.warning && hr4.lt1 === 139 && hr4.lt2 === 151, 'Inconsistent HRs fall back to the estimates of the level');
   var hr2 = Calc.heartRates({ age: 40, hrMax: 190, hrLT1: 150, hrLT2: 172 });
   ok(hr2.max === 190 && hr2.lt1 === 150 && hr2.lt2 === 172 && !hr2.lt1Est, 'Measured HRs replace the estimates');
   var hr3 = Calc.heartRates({ age: 40, hrLT1: 170, hrLT2: 160 });
@@ -118,8 +127,9 @@
     var start = Plan.toDate(wk.start);
     for (var o = 0; o < 7; o++) {
       var d = Plan.addDays(start, o), s = on(wk, d), want = tpl.seq[Plan.weekday(d)];
-      var gotT = s ? s.type + (s.fmt ? ' ' + s.fmt : '') : '-';
-      var wantT = want ? want[0] + (want[1] ? ' ' + want[1] : '') : '-';
+      // Tempo formats follow the weekly rotation (section B3); other formats follow the template
+      var gotT = s ? s.type + (s.fmt && s.type !== 'T' ? ' ' + s.fmt : '') : '-';
+      var wantT = want ? want[0] + (want[1] && want[0] !== 'T' ? ' ' + want[1] : '') : '-';
       if (gotT !== wantT) { good = false; msg.push(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][Plan.weekday(d)] + ': ' + gotT + ' ≠ ' + wantT); }
     }
     ok(good, key + ' runs: full-volume week matches the template day by day', msg.join('; '));
@@ -139,7 +149,7 @@
   ok(t3 === 'ELT', '3 runs on Mon/Wed/Fri/Sat → 1 easy, 1 threshold, 1 long', r3.map(function (s) { return s.type + '@' + s.date; }).join(' '));
   ok(!Plan.check(p3, p3.inp).length && !p3.warnings.some(function (w) { return w.code === 'daysRules'; }),
     '… with a rest day between sessions (no rule broken)', codes(Plan.check(p3, p3.inp)));
-  ok(r3.every(function (s) { return s.type !== 'T' || s.thresholdMin === 20; }), '… and ~20 min of reps');
+  ok(r3.every(function (s) { return s.type !== 'T' || (s.thresholdMin >= 15 && s.thresholdMin <= 35); }), '… and 15–35 min of reps (intermediate)');
   var p5 = mk({ runs: 5, avail: [true, true, false, true, true, true, true] });
   ok(!Plan.check(p5, p5.inp).length, '5 runs without Wednesday: plan passes the checks', codes(Plan.check(p5, p5.inp)));
   var pBad = mk({ runs: 6, option: 'B', avail: [true, true, true, true, true, true, false] });
@@ -175,8 +185,10 @@
   var L2 = weekK(ph, 2).sessions.filter(function (s) { return s.type === 'L'; })[0];
   var L1 = weekK(ph, 1).sessions.filter(function (s) { return s.type === 'L'; })[0];
   ok(L1 && L2 && L1.dur === Math.max(60, Math.round(L2.dur * 0.75 / 5) * 5), 'Half: W-1 long run = 75 % of W-2 (taper), rounded to 5′', L1.dur + ' vs ' + L2.dur);
-  ok(weekK(ph, 1).sessions.every(function (s) { return s.type !== 'T' || Plan.daysBetween(Plan.toDate(s.date), D) > 10 || s.thresholdMin <= 20; }),
-    'Half: from D-10, threshold sessions ≤ 20 min of reps');
+  var tw1 = weekK(ph, 1).sessions.filter(function (s) { return s.type === 'T' && !s.pm && !s.adapted; });
+  ok(weekK(ph, 1).phase === 'taper' && tw1.length && tw1.every(function (s) {
+    return s.reps === Math.max(1, Math.round(Plan.TREPS.intermediate[s.cat][1] * 0.75));
+  }), 'Half: W-1 is a taper week, tempo reps = 75 % of the peak reps', tw1.map(function (s) { return s.cat + ' ' + s.reps; }).join(', '));
   var p4 = rpCheck('10k', [[3, 3000, 120], [8, 1000, 90]], 4);
   ok(Plan.weekday(Plan.toDate(weekK(p4, 2).sessions.filter(function (s) { return s.type === 'RP'; })[0].date)) === 4,
     '10k at 4 runs: race pace replaces the last threshold before the long run (Friday)');
@@ -184,17 +196,97 @@
     ok(!Plan.check(pl, pl.inp).some(function (i) { return i.code === 'racePaceTooEarly'; }), pl.raceKey + ' ' + pl.runs + ' runs: no race-pace work before W-2');
   });
 
+  /* ---------- B3. Phases and tempo sessions ---------- */
+  section('B3. Phases and tempo sessions');
+  var phRef = [['5k', 8, 1, 3], ['5k', 9, 1, 4], ['10k', 8, 1, 4], ['10k', 12, 1, 5], ['half', 10, 2, 5], ['half', 12, 2, 5], ['half', 13, 2, 6],
+    ['marathon', 12, 3, 5], ['marathon', 18, 3, 6]];
+  var phBad = phRef.filter(function (r) { var x = Plan.phaseWeeks(r[0], r[1]); return x.taper !== r[2] || x.spec !== r[3]; });
+  ok(!phBad.length, 'Taper 1 / 1 / 2 / 3 weeks (5k / 10k / half / marathon); specific 3–4 (5k), 4–5 (10k), 4–6 (half, marathon) by plan length',
+    phBad.map(function (r) { return r[0] + ' ' + r[1] + 'w: ' + JSON.stringify(Plan.phaseWeeks(r[0], r[1])); }).join('; '));
+  var ph16 = mk({ raceKey: 'half', targetSec: 6000 }), phCount = {};
+  ph16.weeks.forEach(function (w) { phCount[w.phase] = (phCount[w.phase] || 0) + 1; });
+  ok(phCount.general === 8 && phCount.specific === 6 && phCount.taper === 1 && phCount.race === 1 &&
+    ph16.weeks.map(function (w) { return w.phase[0]; }).join('') === 'ggggggggsssssstr', 'Half in 16 weeks: 8 general, 6 specific, 2 taper (race week included)', JSON.stringify(phCount));
+  var wc = [Plan.weekCats(2, 1, 0), Plan.weekCats(2, 2, 0), Plan.weekCats(2, 1, 1), Plan.weekCats(2, 2, 2), Plan.weekCats(2, 3, 3),
+    Plan.weekCats(3, 1, 0), Plan.weekCats(3, 2, 0), Plan.weekCats(1, 1, 0), Plan.weekCats(1, 2, 0), Plan.weekCats(1, 3, 0), Plan.weekCats(1, 4, 0)].map(function (c) { return c.join('+'); });
+  ok(wc.join(' ') === 'm+s l+vs l+s vl+vs vl+m l+m+s l+m+vs s vs m l',
+    'Rotation: A short + medium, B very short + long; half / marathon specific: A short + long, B very short + very long, C medium + very long; 3 sessions add the medium (or long); 1 session in turn',
+    wc.join(' '));
+  function catsOf(w) { return w.sessions.filter(function (s) { return s.type === 'T' && !s.pm; }).map(function (s) { return s.cat; }).sort().join('+'); }
+  var p10r = mk({ raceKey: '10k' }), rotBad = [];
+  p10r.weeks.forEach(function (w, i) {
+    if (w.phase === 'race' || w.sessions.some(function (s) { return s.type === 'RP'; })) return;
+    var want = i % 2 === 0 ? 'm+s' : 'l+vs';
+    if (catsOf(w) !== want) rotBad.push('W' + w.index + ' ' + catsOf(w));
+    // the shorter reps the day before the long run (Fri), the longer ones on Tuesday
+    var t = w.sessions.filter(function (s) { return s.type === 'T'; });
+    if (t.length === 2 && !(t[0].repSec > t[1].repSec && t[1].wd === 4)) rotBad.push('W' + w.index + ' order');
+  });
+  ok(!rotBad.length, '10k, 4 runs: A / B weeks alternate; the shorter reps on Friday, before the long run', rotBad.join(', '));
+  function specCheck(raceKey, weeks, repVl) {
+    var pl = mk({ raceKey: raceKey, weeks: weeks, targetSec: raceKey === 'half' ? 6000 : 4 * 3600 }), bad = [], j = 0;
+    pl.weeks.forEach(function (w) {
+      if (w.phase !== 'specific') return;
+      j++;
+      var c = catsOf(w), want = ['l+s', 'vl+vs', 'm+vl'][(j - 1) % 3];
+      if (w.sessions.some(function (s) { return s.type === 'RP'; })) return;
+      if (c !== want) bad.push('W' + w.index + ' ' + c + ' ≠ ' + want);
+      w.sessions.forEach(function (s) { if (s.cat === 'vl' && s.repSec !== repVl) bad.push('W' + w.index + ' vl ' + s.repSec); });
+    });
+    ok(!bad.length && j >= 5, raceKey + ' ' + weeks + ' weeks: specific phase A / B / C (very long reps of ' + repVl / 60 + '′)', bad.join(', '));
+  }
+  specCheck('half', 16, 900);
+  specCheck('marathon', 18, 1200);
+  // Reps never go down for a category until the taper (absorption and lightened sessions aside), and do go up
+  var progBad = [];
+  [['10k', 4, 'intermediate'], ['half', 5, 'beginner'], ['marathon', 6, 'advanced'], ['5k', 3, 'intermediate']].forEach(function (c) {
+    var pl = mk({ raceKey: c[0], runs: c[1], option: 'A', level: c[2], weeks: c[0] === 'marathon' ? 18 : 16, targetSec: { '5k': 1260, '10k': 2700, half: 6000, marathon: 14400 }[c[0]] });
+    var last = {}, first = {};
+    pl.weeks.forEach(function (w) {
+      if (w.phase === 'taper' || w.phase === 'race' || w.assim) return;
+      w.sessions.forEach(function (s) {
+        if (s.type !== 'T' || s.pm || s.adapted) return;
+        if (last[s.cat] && s.reps < last[s.cat]) progBad.push(c.join(' ') + ' W' + w.index + ' ' + s.cat + ' ' + s.reps + ' < ' + last[s.cat]);
+        last[s.cat] = s.reps; if (!first[s.cat]) first[s.cat] = s.reps;
+      });
+    });
+    Object.keys(first).forEach(function (k) { if (k !== 'vl' && last[k] <= first[k]) progBad.push(c.join(' ') + ' ' + k + ' flat ' + first[k]); });
+  });
+  ok(!progBad.length, 'Tempo reps grow through the plan, category by category (10k, half, marathon, 5k; 3 levels)', progBad.join('; '));
+  var lvBad = [];
+  [['beginner', 12, 15], ['intermediate', 15, 20], ['advanced', 25, 30]].forEach(function (lv) {
+    var pl = mk({ runs: 4, level: lv[0] });
+    pl.weeks.slice(0, 2).forEach(function (w) {
+      w.sessions.forEach(function (s) { if (s.type === 'T' && !s.adapted && (s.thresholdMin < lv[1] || s.thresholdMin > lv[2])) lvBad.push(lv[0] + ' W' + w.index + ' ' + s.cat + ' ' + s.thresholdMin); });
+    });
+  });
+  ok(!lvBad.length, 'First weeks: beginner 12–15′, intermediate 15–20′, advanced 25–30′ at threshold per session', lvBad.join(', '));
+  // 10k in 16 weeks: reps from the first week (k = 15) to the last specific week (k = 1), one fewer in an absorption week
+  var pAs = mk({ runs: 4 }), asBad = [], nAs = 0;
+  pAs.weeks.forEach(function (w) {
+    w.sessions.forEach(function (s) {
+      if (s.type !== 'T' || !s.cat || s.adapted || w.phase === 'race') return;
+      var rg = Plan.TREPS.intermediate[s.cat], want = Math.round(rg[0] + (rg[1] - rg[0]) * (15 - w.k) / 14) - (w.assim ? 1 : 0);
+      if (w.assim) nAs++;
+      if (s.reps !== want) asBad.push('W' + w.index + ' ' + s.cat + ' ' + s.reps + ' ≠ ' + want);
+    });
+  });
+  ok(!asBad.length && nAs >= 2, 'Tempo reps = start + (peak − start) × progress, one fewer in absorption weeks', asBad.join(', '));
+
   /* ---------- C. Volumes and intensity ---------- */
   section('C. Volumes and intensity');
   ['3', '4', '5', '6A', '6B', '7A', '7B'].forEach(function (key) {
+    // First week (start of the tempo progression) and the peak (last specific week)
     var plan = mk({ runs: +key[0], option: key[1] || 'A' }), tpl = Plan.TEMPLATES[key];
-    var wk = weekK(plan, 3);
+    var wk = plan.weeks[0], peak = weekK(plan, 1);
     var lens = runsOf(wk).filter(function (s) { return s.type === 'T' || s.type === 'X'; }).map(function (s) { return s.dur; });
-    ok(lens.every(function (l) { return l >= tpl.tLen[0] && l <= tpl.tLen[1]; }), key + ' runs: quality session lengths within template (' + tpl.tLen.join('–') + ' min)', lens.join(', '));
-    ok(wk.total >= tpl.range[0] - 5 && wk.total <= tpl.range[1] + 5, key + ' runs: full-volume week within ' + tpl.range.join('–') + ' min ±5', wk.total + ' min');
-    var tm = runsOf(wk).filter(function (s) { return s.type === 'T'; }).map(function (s) { return s.thresholdMin; });
-    var want = +key[0] <= 4 ? [15, 21] : [25, 30];
-    ok(tm.every(function (m) { return m >= want[0] && m <= want[1]; }), key + ' runs: time at threshold per session ' + want.join('–') + ' min', tm.join(', '));
+    var lensP = runsOf(peak).filter(function (s) { return s.type === 'T' || s.type === 'X'; }).map(function (s) { return s.dur; });
+    ok(lens.concat(lensP).every(function (l) { return l >= 40 && l <= 75; }), key + ' runs: quality sessions 40–75 min (warm-up 20′ + reps + cool-down)', lens.join(', ') + ' → ' + lensP.join(', '));
+    ok(wk.total <= tpl.range[1] + 5, key + ' runs: first week no longer than the template (' + tpl.range[1] + ' min)', wk.total + ' min');
+    var tm = runsOf(wk).filter(function (s) { return s.type === 'T' && !s.adapted; }).map(function (s) { return s.thresholdMin; });
+    ok(tm.every(function (m) { return m >= 15 && m <= 20; }), key + ' runs: first week, intermediate, 15–20 min at threshold per session', tm.join(', '));
+    var tp = runsOf(peak).filter(function (s) { return s.type === 'T'; }).map(function (s) { return s.thresholdMin; });
+    ok(tp.every(function (m) { return m >= 15 && m <= 35; }), key + ' runs: peak week, intermediate, at most 35 min at threshold per session', tp.join(', '));
   });
   var pMax = mk({ runs: 4, maxWeekly: 210 });
   ok(pMax.weeks.every(function (w) { return w.phase === 'race' || w.total <= 210; }), 'Max weekly time 3 h 30 respected every week (easy runs shortened first)');
@@ -568,7 +660,7 @@
   var aw = pA.weeks.filter(function (w) { return w.phase === 'general' && w.firstDay === w.start; })[4];
   var xS = aw.sessions.filter(function (s) { return s.type === 'X'; })[0], tS = aw.sessions.filter(function (s) { return s.type === 'T'; })[0];
   var eS = aw.sessions.filter(function (s) { return s.type === 'E'; })[0];
-  var rpW = pA.weeks.filter(function (w) { return w.phase === 'specific'; })[0], rpS = rpW.sessions.filter(function (s) { return s.type === 'RP'; })[0];
+  var rpW = pA.weeks.filter(function (w) { return w.sessions.some(function (s) { return s.type === 'RP'; }); })[0], rpS = rpW.sessions.filter(function (s) { return s.type === 'RP'; })[0];
   // n = what the advice shows for the session as the runner sees it (after load control)
   var adj = [{ sid: Track.sid(xS), tip: 'X', n: Math.round(xS.reps * 2 / 3) }, { sid: Track.sid(tS), tip: 'T' }, { sid: Track.sid(eS), tip: 'drop' },
     { sid: Track.sid(rpS), tip: 'RP', n: rpS.reps - 1 }];

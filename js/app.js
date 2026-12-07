@@ -1534,7 +1534,7 @@
       // Phase of the row (the plan week of its first session): full name, short on a phone
       (w.phase ? '<span class="phase phase-' + w.phase + ' cal-ph"><span class="full">' + esc(t('phc_' + w.phase)) + '</span><span class="short">' + esc(t('phs_' + w.phase)) + '</span></span>' : '') +
       '<b><span class="full">' + esc(run) + '</span><span class="short">' + esc(run.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calRun')) + '</span></b>' +
-      '<span class="cal-thr"><span class="full">' + esc(q) + '</span><span class="short">' + esc(q.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calQual')) + '</span></span>' +
+      '<span class="cal-thr"><span class="full">' + esc(q) + '</span><span class="short">' + esc(q.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calQual')) + '</span> (' + pct + ' %)</span>' +
       (km ? '<span class="cal-km">' + esc(km) + '</span>' : '') +
       '<span class="cal-load"><span class="cal-lw">' + esc(t('calLoad')) + ' </span>' + esc(num(w.load)) + '</span></div>';
   }
@@ -1818,8 +1818,8 @@
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
-      '<span class="stats" title="' + esc(t('withPpg', { d: Calc.fmtMinutes(w.total) }) + ' · ' + t('qualPct', { p: weekRun(w).pct })) + '">' +
-      esc(t('runWeek', { d: Calc.fmtMinutes(weekRun(w).run) })) + ' · ' + esc(t('qualMin', { d: Calc.fmtMinutes(Math.round(weekRun(w).work)) })) +
+      '<span class="stats" title="' + esc(t('withPpg', { d: Calc.fmtMinutes(w.total) })) + '">' +
+      esc(t('runWeek', { d: Calc.fmtMinutes(weekRun(w).run) })) + ' · ' + esc(t('qualMin', { d: Calc.fmtMinutes(Math.round(weekRun(w).work)) })) + ' (' + weekRun(w).pct + ' %)' +
       (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
     var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
     for (var o = 0; o < 7; o++) {
