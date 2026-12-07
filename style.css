@@ -183,6 +183,7 @@ table.t { border-collapse: collapse; width: 100%; font-size: 0.9rem; }
 table.t th, table.t td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); }
 table.t th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
 table.t td b { font-size: 1rem; }
+table.t .nw { white-space: nowrap; }
 .scroll-x { overflow-x: auto; }
 .muted { color: var(--muted); }
 .small { font-size: 0.8rem; }

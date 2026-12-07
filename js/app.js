@@ -1624,10 +1624,15 @@
       '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('trWeek')) + '">' + bars + '</svg>';
     h += '<h3 class="sec">' + esc(t('trCum')) + '</h3>' + legendHtml() +
       '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('trCum')) + '">' + lines + '</svg>';
-    h += '<div class="scroll-x"><table class="t"><tr><th>' + esc(t('trWeekCol')) + '</th><th>' + esc(t('trPlanned')) + '</th><th>' + esc(t('trActual')) +
+    // Per week: running time (no PPG), quality minutes (share of running), target km, then the load columns.
+    h += '<div class="scroll-x"><table class="t"><tr><th>' + esc(t('trWeekCol')) + '</th><th>' + esc(t('trRunCol')) + '</th><th>' + esc(t('trQualCol')) +
+      '</th><th>' + esc(t('trKmCol')) + '</th><th>' + esc(t('trLoadPCol')) + '</th><th>' + esc(t('trLoadACol')) +
       '</th><th>' + esc(t('trDone')) + '</th><th>' + esc(t('trCum')) + '</th></tr>';
     S.forEach(function (x, i) {
-      h += '<tr><td>' + esc(t('week', { n: x.index })) + ' <span class="muted">' + esc(fmtShort(x.start)) + '</span></td><td>' + num(x.planned) + '</td><td>' +
+      var r = weekRun(plan.weeks[i]);
+      h += '<tr><td><span class="nw">' + esc(t('week', { n: x.index })) + '</span> <span class="muted nw">' + esc(fmtShort(x.start)) + '</span></td><td class="nw">' + esc(Calc.fmtMinutes(r.run)) +
+        '</td><td class="nw">' + esc(Calc.fmtMinutes(Math.round(r.work))) + ' <span class="muted">(' + r.pct + ' %)</span></td><td class="nw">' + esc(fmtKm(plan.weeks[i]) || '–') +
+        '</td><td>' + num(x.planned) + '</td><td>' +
         (x.rated ? '<b>' + num(x.actual) + '</b>' : '–') + '</td><td>' + x.done + '/' + x.count + '</td><td class="muted">' + num(x.cumPlanned) +
         (i <= lastRated ? ' / <b>' + num(x.cumActual) + '</b>' : '') + '</td></tr>';
     });
