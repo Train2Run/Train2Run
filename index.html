@@ -99,6 +99,8 @@
         <label class="field"><span><span data-i18n="vo2"></span> <em class="opt" data-i18n="optional"></em></span>
           <input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
         <div class="field"><span class="lbl" data-i18n="resultsTitle"></span>
+          <!-- Before the first plan: the distance actually run (5 km by default) -->
+          <div class="seg race-pick" id="racePick" hidden></div>
           <div class="row races">
             <div class="race-res" data-race="5k" hidden>
               <label class="field"><span data-i18n="t5k"></span><input type="text" class="w-m" placeholder="22:30" data-bind="profile.t5k"></label>

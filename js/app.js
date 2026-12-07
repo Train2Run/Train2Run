@@ -283,31 +283,60 @@
   var prepOpen = false; // "Change": the start date and duration fields are shown
 
   /* ---------- Step 2: recent races (only those filled, "+ 10 km" to add one) and the folded blocks ---------- */
-  var RACES = ['5k', '10k', 'half', 'marathon'], raceShown = {};
+  // Before the first plan: one race, 5 km by default, with a distance switch (racePick). Once the plan is
+  // built, updated or opened: only the races filled in, the others "+ 10 km" below (raceShown: added since).
+  var RACES = ['5k', '10k', 'half', 'marathon'], raceShown = {}, racePick = '5k', raceMore = false;
   function raceFilled(k) {
     var p = state.profile, a = k === 'cooper' ? [p.halfCooper, p.cooper] : [p['t' + k], p['d' + k]];
     return a.some(function (v) { return String(v === undefined || v === null ? '' : v).trim() !== ''; });
   }
+  function racePickMode() { return !state.plan && !raceMore && RACES.filter(raceFilled).length <= 1; }
   function renderRaces() {
-    var any = false, add = [];
+    var any = false, add = [], pick = racePickMode();
+    if (pick) racePick = RACES.filter(raceFilled)[0] || racePick;
     RACES.concat('cooper').forEach(function (k) {
       if (raceFilled(k)) raceShown[k] = true;
-      $('[data-race="' + k + '"]').hidden = !raceShown[k];
-      if (raceShown[k]) any = true;
+      var show = pick && k !== 'cooper' ? k === racePick : !!raceShown[k];
+      $('[data-race="' + k + '"]').hidden = !show;
+      if (show) any = true;
       else if (k !== 'cooper') add.push(k);
     });
-    var h = add.length ? '<div class="race-chips"><span class="muted small">' + esc(t(any ? 'raceAddMore' : 'raceAddFirst')) + '</span>' +
-      add.map(function (k) { return '<button type="button" class="race-chip" data-add-race="' + k + '">+ ' + esc(t('d' + k)) + '</button>'; }).join('') + '</div>' : '';
+    $('#racePick').hidden = !pick;
+    $('#racePick').innerHTML = RACES.map(function (k) {
+      return '<button type="button" data-pick-race="' + k + '" class="' + (k === racePick ? 'on' : '') + '">' + esc(t('d' + k)) + '</button>';
+    }).join('');
+    // Pick mode: "Another race" only once the first one is filled
+    var chips = pick && !raceFilled(racePick) ? [] : add;
+    var h = chips.length ? '<div class="race-chips"><span class="muted small">' + esc(t(any ? 'raceAddMore' : 'raceAddFirst')) + '</span>' +
+      chips.map(function (k) { return '<button type="button" class="race-chip" data-add-race="' + k + '">+ ' + esc(t('d' + k)) + '</button>'; }).join('') + '</div>' : '';
     if (!raceShown.cooper) h += '<button type="button" class="link small" data-add-race="cooper">' + esc(t('raceAddCooper')) + '</button>';
     $('#raceAdd').innerHTML = h;
     $('#timeHint').hidden = !any;
   }
   function addRace(k) {
+    if (k !== 'cooper' && racePickMode()) { raceMore = true; raceShown[racePick] = true; }
     raceShown[k] = true;
     renderRaces();
     var inp = $('[data-race="' + k + '"] input');
     if (inp) inp.focus();
   }
+  /** Pick mode: the distance actually run. A time already typed moves with it. */
+  function pickRace(k) {
+    if (k === racePick) return;
+    var p = state.profile, old = racePick;
+    if (raceFilled(old)) {
+      p['t' + k] = p['t' + old]; p['d' + k] = p['d' + old];
+      p['t' + old] = ''; p['d' + old] = '';
+    }
+    delete raceShown[old];
+    racePick = k;
+    fillInputs();
+    changed();
+    var inp = $('[data-race="' + k + '"] input');
+    if (inp) inp.focus();
+  }
+  /** Plan built, updated or opened: only the races filled in stay shown. */
+  function resetRaces() { raceShown = {}; raceMore = false; }
   function renderFolds() {
     var p = state.profile, n = ['age', 'weight', 'hrMax', 'hrLT1', 'hrLT2'].filter(function (k) { return String(p[k] || '').trim() !== ''; }).length;
     $('#hrFoldCount').textContent = n ? t('foldFilled', { n: n }) : t('optional');
@@ -434,6 +463,7 @@
     asNew = false;
     state.errors = [];
     state.daysAsk = false;
+    resetRaces();
     save();
     renderAll();
     window.scrollTo(0, 0);
@@ -489,6 +519,8 @@
         state.plan = plan;
         state.planKey = inputsKey();
         state.tab = 'plan';
+        resetRaces();
+        renderRaces();
       }
     }
     var wasEditing = editing, edited = !!editSnap;
@@ -642,7 +674,7 @@
       state.plan = clone(e.plan); state.planKey = e.planKey; state.feedback = clone(e.feedback || {});
       state.journal = withJournal(clone(e.journal));
       state.currentId = e.id; state.errors = []; state.tab = 'plan'; state.calMonth = '';
-      editing = false; editSnap = null;
+      editing = false; editSnap = null; resetRaces();
       applyMoves(state.plan);
       refreshStalePlan();
       save();
@@ -705,7 +737,7 @@
       fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next;
       Object.keys(state).forEach(function (k) { delete state[k]; });
       merge(state, fresh);
-      editing = true; editSnap = null; wizStep = 1; prepOpen = false; raceShown = {};
+      editing = true; editSnap = null; wizStep = 1; prepOpen = false; resetRaces(); racePick = '5k';
       save();
       renderAll();
       window.scrollTo(0, 0);
@@ -1459,9 +1491,10 @@
       var ds = Plan.iso(d), inPlan = ds >= plan.startDate && ds <= plan.raceDate;
       if (Plan.weekday(d) === 0 && d > start) { h += calWeekCell(row); row = null; }
       (byDate[ds] || []).forEach(function (s) {
-        row = row || { index: weekOf[ds].index, total: 0, load: 0, km: 0, hasKm: true, thr: 0 };
+        row = row || { index: weekOf[ds].index, phase: weekOf[ds].phase, total: 0, load: 0, km: 0, hasKm: true, run: 0, work: 0 };
         row.total += Plan.totalMin(s);
-        row.thr += thrOf(s);
+        row.run += runOf(s);
+        row.work += workOf(s);
         row.load += s.load;
         if (typeof s.km === 'number') row.km += s.km; else row.hasKm = false; // plans built before the distance
       });
@@ -1478,20 +1511,29 @@
   }
   /** Target weekly distance, "52 km" (older plans without it: ''). */
   function fmtKm(w) { return typeof w.km === 'number' ? num(w.km) + ' km' : ''; }
-  /** Minutes at threshold of a session: tempo reps only. */
-  function thrOf(s) { return s.type === 'T' && s.reps && s.repSec ? s.reps * s.repSec / 60 : 0; }
-  /** Weekly minutes at threshold, rounded ("1 h 05"); '' without tempo. */
-  function fmtThr(min) { return min > 0 ? Calc.fmtMinutes(Math.round(min)) : ''; }
-  function weekThr(w) { return w.sessions.reduce(function (a, s) { return a + thrOf(s); }, 0); }
-  /** Right of each calendar row: the row's training time, time at threshold, target distance and load (empty without sessions). */
+  /** Running minutes of a session (race included; no PPG, no absorption walk). */
+  function runOf(s) { return Plan.isRun(s.type) ? s.dur : 0; }
+  /** Quality minutes: work at tempo intensity or harder only (tempo, X-session and race-pace reps, sprints),
+   *  without warm-up, recoveries or cool-down. The race itself is not counted. */
+  function workOf(s) { return (s.type === 'T' || s.type === 'X' || s.type === 'RP' || s.type === 'SPR') && s.reps && s.repSec ? s.reps * s.repSec / 60 : 0; }
+  /** Running time, quality share and load of a week (or calendar row): { run, work, pct } */
+  function weekRun(w) {
+    var run = 0, work = 0;
+    w.sessions.forEach(function (s) { run += runOf(s); work += workOf(s); });
+    return { run: run, work: work, pct: run ? Math.round(work / run * 100) : 0 };
+  }
+  /** Right of each calendar row: phase, running time, quality share and load (empty without sessions);
+   *  the tooltip adds the time with PPG and the target distance. */
   function calWeekCell(w) {
     if (!w) return '<div class="cal-tot cal-tot-day"></div>';
-    var km = w.hasKm ? num(w.km) + ' km' : '', thr = fmtThr(w.thr);
-    return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + ' · ' + Calc.fmtMinutes(w.total) + (thr ? ' · ' + t('thrWeek', { d: thr }) : '') +
+    var km = w.hasKm ? num(w.km) + ' km' : '', run = Calc.fmtMinutes(w.run), pct = w.run ? Math.round(w.work / w.run * 100) : 0;
+    return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + (w.phase ? ' · ' + t('phase_' + w.phase) : '') + ' · ' + t('runWeek', { d: run }) +
+      (w.total !== w.run ? ' (' + t('withPpg', { d: Calc.fmtMinutes(w.total) }) + ')' : '') + ' · ' + t('qualPct', { p: pct }) +
       (km ? ' · ' + t('kmTarget', { d: km }) : '') + ' · ' + t('load', { n: num(w.load) })) + '">' +
-      '<b><span class="full">' + esc(Calc.fmtMinutes(w.total)) + '</span><span class="short">' + esc(Calc.fmtMinutes(w.total).replace(/\s+/g, '')) + '</span></b>' +
-      (thr ? '<span class="cal-thr"><span class="full">' + esc(thr) + '</span><span class="short">' + esc(thr.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calThr')) + '</span></span>' : '') +
-      (km ? '<span class="cal-km">' + esc(km) + '</span>' : '') +
+      // Phase of the row (the plan week of its first session): full name, short on a phone
+      (w.phase ? '<span class="phase phase-' + w.phase + ' cal-ph"><span class="full">' + esc(t('phc_' + w.phase)) + '</span><span class="short">' + esc(t('phs_' + w.phase)) + '</span></span>' : '') +
+      '<b><span class="full">' + esc(run) + '</span><span class="short">' + esc(run.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calRun')) + '</span></b>' +
+      '<span class="cal-thr">' + esc(pct + ' %') + '<span class="cal-lw"> ' + esc(t('calQual')) + '</span></span>' +
       '<span class="cal-load"><span class="cal-lw">' + esc(t('calLoad')) + ' </span>' + esc(num(w.load)) + '</span></div>';
   }
 
@@ -1774,7 +1816,8 @@
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
-      '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + (fmtThr(weekThr(w)) ? ' · ' + esc(t('thrWeek', { d: fmtThr(weekThr(w)) })) : '') + (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
+      '<span class="stats" title="' + esc(t('withPpg', { d: Calc.fmtMinutes(w.total) }) + (fmtKm(w) ? ' · ' + t('kmTarget', { d: fmtKm(w) }) : '')) + '">' +
+      esc(t('runWeek', { d: Calc.fmtMinutes(weekRun(w).run) })) + ' · ' + esc(t('qualPct', { p: weekRun(w).pct })) + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
     var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
     for (var o = 0; o < 7; o++) {
       var d = Plan.addDays(start, o);
@@ -2172,6 +2215,10 @@
     $('#raceAdd').addEventListener('click', function (e) {
       var b = e.target.closest('[data-add-race]');
       if (b) addRace(b.getAttribute('data-add-race'));
+    });
+    $('#racePick').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pick-race]');
+      if (b) pickRace(b.getAttribute('data-pick-race'));
     });
     $('#prepAuto').addEventListener('click', function (e) {
       if (!e.target.closest('[data-action="prepChange"]')) return;

@@ -35,6 +35,7 @@ button, input { font: inherit; color: inherit; }
 .field.grow { flex: 1 1 180px; }
 .race-res { display: flex; flex-direction: column; }
 .race-res .field { margin: 3px 0; }
+.race-pick { margin: 4px 0 6px; }
 .field > span, .lbl {
   font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted);
 }
@@ -285,6 +286,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .cal-tot-day b { color: var(--ink); }
 .cal-km { color: var(--ink); white-space: nowrap; }
 .cal-thr { color: var(--ink); white-space: nowrap; }
+.cal-tot-day .cal-ph { align-self: flex-end; font-size: 0.6rem; padding: 1px 5px; letter-spacing: 0.3px; white-space: nowrap; }
 .cal-load { color: var(--muted); }
 .chip { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.72rem; font-weight: 700; line-height: 1.25; padding: 3px 5px; border: 0; border-left: 3px solid; border-radius: var(--radius-small); cursor: pointer; overflow-wrap: break-word; }
 .panel.result { container-type: inline-size; }
