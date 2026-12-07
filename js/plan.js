@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-long-runs-km';
+  var MODEL = '2026-12-week-km';
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -476,9 +476,13 @@ var Plan = (function () {
       weeks.push(week);
     }
     controlLoad(weeks, function (w) { return pcOf[w.index]; }, warnings);
-    // Target weekly distance (km, 1 decimal), at the paces of that week
+    // Target distance per session (km, 2 decimals) and per week (1 decimal), at the paces of that week
     weeks.forEach(function (w) {
-      w.km = Math.round(w.sessions.reduce(function (a, s) { return a + sessionKm(s, pcOf[w.index], inp.raceKey); }, 0) * 10) / 10;
+      w.km = Math.round(w.sessions.reduce(function (a, s) {
+        var km = sessionKm(s, pcOf[w.index], inp.raceKey);
+        s.km = Math.round(km * 100) / 100;
+        return a + km;
+      }, 0) * 10) / 10;
     });
     var plan = {
       model: MODEL,

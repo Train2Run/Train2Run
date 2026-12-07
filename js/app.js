@@ -556,8 +556,18 @@
     if (state.plan && !state.errors.length) { state.tab = keep; save(); renderResult(); $('#result').scrollTop = y; }
   }
   function makePlan() {
+    var plan = Plan.build(planInput());
+    if (!plan.error) {
+      plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
+      plan.builtAt = Date.now();
+      applyMoves(plan); // V4: sessions moved to another day of their week stay moved
+    }
+    return plan;
+  }
+  /** The plan builder's input from the form and the journal. */
+  function planInput() {
     var info = prepInfo();
-    var plan = Plan.build({
+    return {
       raceDate: state.race.date, startDate: info.startDate, raceKey: state.race.distance, targetSec: targetSec(),
       runs: state.prefs.runs, option: state.prefs.option, ppg: state.prefs.ppg, maxWeekly: maxWeekly(),
       avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double',
@@ -571,20 +581,17 @@
       }),
       retests: state.journal.retests.map(function (r) { return { date: r.date, vdot: r.vdot }; }),
       adjust: state.journal.adjust.map(function (a) { return { sid: a.sid, tip: a.tip, n: a.info && a.info.n }; })
-    });
-    if (!plan.error) {
-      plan.issues = Plan.check(plan, { maxWeekly: maxWeekly() });
-      plan.builtAt = Date.now();
-      applyMoves(plan); // V4: sessions moved to another day of their week stay moved
-    }
-    return plan;
+    };
   }
   // A plan saved with older calculation rules is rebuilt silently when its inputs
   // are unchanged, so paces always follow the current PRD rules.
   function refreshStalePlan() {
     if (!state.plan || state.plan.model === Plan.MODEL || state.planKey !== inputsKey()) return;
     try {
-      if (validate().length || (ppgShortage() && state.prefs.ppgMode !== 'double')) return;
+      // A plan made before the shortest-preparation rule keeps following the current rules: that rule only
+      // stops new plans (and edits) from being too short.
+      var errs = validate().filter(function (e) { return e[0] !== 'errMinWeeks' && e[0] !== 'errMinWeeks5k'; });
+      if (errs.length || (ppgShortage() && state.prefs.ppgMode !== 'double')) return;
       var wasSaved = isSaved();
       var plan = makePlan();
       if (plan.error) return;
@@ -1435,19 +1442,28 @@
     var i = months.indexOf(cur), y = +cur.slice(0, 4), m = +cur.slice(5, 7);
     var first = new Date(y, m - 1, 1, 12), last = new Date(y, m, 0, 12);
     var start = Plan.addDays(first, -Plan.weekday(first)), end = Plan.addDays(last, 6 - Plan.weekday(last));
-    var byDate = {};
-    Track.sessions(plan).forEach(function (s) { (byDate[s.date] = byDate[s.date] || []).push(s); });
+    var byDate = {}, weekOf = {};
+    plan.weeks.forEach(function (wk) {
+      wk.sessions.forEach(function (s) { (byDate[s.date] = byDate[s.date] || []).push(s); if (!weekOf[s.date]) weekOf[s.date] = wk; });
+    });
     var title = first.toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
     var h = '<div class="cal-head"><button type="button" class="btn-outline small" data-cal="-1" aria-label="' + esc(t('calPrev')) + '"' + (i <= 0 ? ' disabled' : '') + '>‹</button>' +
       '<h3>' + esc(title) + '</h3><button type="button" class="btn-outline small" data-cal="1" aria-label="' + esc(t('calNext')) + '"' + (i >= months.length - 1 ? ' disabled' : '') + '>›</button></div>' +
       '<p class="muted small">' + esc(t('calHint')) + '</p><div class="cal">';
     for (var w = 0; w < 7; w++) h += '<div class="cal-wd">' + esc(t('wd' + w)) + '</div>';
     h += '<div class="cal-wd cal-tot">' + esc(t('calTotal')) + '</div>';
-    var byStart = {};
-    plan.weeks.forEach(function (x) { byStart[x.start] = x; });
+    // Total column: the sessions of each calendar row (Monday–Sunday). Plan weeks are counted back from race day,
+    // so they only start on a Monday for a Sunday race: the row adds up its own days.
+    var row = null;
     for (var d = start; d <= end; d = Plan.addDays(d, 1)) {
       var ds = Plan.iso(d), inPlan = ds >= plan.startDate && ds <= plan.raceDate;
-      if (Plan.weekday(d) === 0 && d > start) h += calWeekCell(byStart[Plan.iso(Plan.addDays(d, -7))]);
+      if (Plan.weekday(d) === 0 && d > start) { h += calWeekCell(row); row = null; }
+      (byDate[ds] || []).forEach(function (s) {
+        row = row || { index: weekOf[ds].index, total: 0, load: 0, km: 0, hasKm: true };
+        row.total += Plan.totalMin(s);
+        row.load += s.load;
+        if (typeof s.km === 'number') row.km += s.km; else row.hasKm = false; // plans built before the distance
+      });
       var cls = 'cal-day' + (d.getMonth() !== m - 1 ? ' out' : '') + (inPlan ? '' : ' off') + (ds === today ? ' today' : '');
       h += '<div class="' + cls + '"><span class="cal-n">' + d.getDate() + '</span>';
       (byDate[ds] || []).forEach(function (s) {
@@ -1457,14 +1473,14 @@
       });
       h += '</div>';
     }
-    return h + calWeekCell(byStart[Plan.iso(Plan.addDays(end, -6))]) + '</div>';
+    return h + calWeekCell(row) + '</div>';
   }
   /** Target weekly distance, "52 km" (older plans without it: ''). */
   function fmtKm(w) { return typeof w.km === 'number' ? num(w.km) + ' km' : ''; }
-  /** Right of each calendar row: the week's training time, target distance and load (empty outside the plan). */
+  /** Right of each calendar row: the row's training time, target distance and load (empty without sessions). */
   function calWeekCell(w) {
     if (!w) return '<div class="cal-tot cal-tot-day"></div>';
-    var km = fmtKm(w);
+    var km = w.hasKm ? num(w.km) + ' km' : '';
     return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + ' · ' + Calc.fmtMinutes(w.total) + (km ? ' · ' + t('kmTarget', { d: km }) : '') + ' · ' + t('load', { n: num(w.load) })) + '">' +
       '<b><span class="full">' + esc(Calc.fmtMinutes(w.total)) + '</span><span class="short">' + esc(Calc.fmtMinutes(w.total).replace(/\s+/g, '')) + '</span></b>' +
       (km ? '<span class="cal-km">' + esc(km) + '</span>' : '') +
