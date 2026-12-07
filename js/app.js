@@ -1569,6 +1569,23 @@
   function legendHtml() {
     return '<div class="legend"><span><i style="background:' + C_PLAN + '"></i>' + esc(t('trPlanned')) + '</span><span><i style="background:' + C_ACT + '"></i>' + esc(t('trActual')) + '</span></div>';
   }
+  /* Phase bands behind a weekly chart: general, specific, taper (race week included), light green getting
+     darker towards the race, with the phase name in a header strip above the plot (needs T ≥ 20). */
+  var PHASE_FILL = { general: '#eef7f1', specific: '#dbeee2', taper: '#c5e3cf' };
+  function phaseBands(phases, L, gw, T, ih) {
+    var bands = [], cur = null;
+    phases.forEach(function (ph, i) {
+      ph = ph === 'race' ? 'taper' : PHASE_FILL[ph] ? ph : 'general';
+      if (cur && cur.ph === ph) cur.to = i; else bands.push(cur = { ph: ph, from: i, to: i });
+    });
+    return bands.map(function (b) {
+      var x = L + gw * b.from, w = gw * (b.to - b.from + 1), full = t('phc_' + b.ph), short = t('phs_' + b.ph);
+      var lbl = w >= full.length * 7.5 + 8 ? full : w >= short.length * 7.5 + 6 ? short : ''; // ~7.5 px per capital at 10 px
+      return '<rect x="' + (x + 1).toFixed(1) + '" y="' + (T - 18) + '" width="' + Math.max(0, w - 2).toFixed(1) + '" height="' + (ih + 18) +
+        '" rx="4" fill="' + PHASE_FILL[b.ph] + '"><title>' + esc(t('phc_' + b.ph)) + '</title></rect>' +
+        (lbl ? '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (T - 6) + '" class="phlbl" text-anchor="middle">' + esc(lbl) + '</text>' : '');
+    }).join('');
+  }
   /* Distance & time per week: target km on the left axis, running time and quality time on the right axis.
      Both axes share the same 4 gridlines (each picks a round step so that 4 steps cover its maximum). */
   var C_KM = '#257de0', C_RUN = '#f47230', C_QUAL = '#00b894';
@@ -1585,7 +1602,7 @@
     var H = 230, L = hasKm ? 40 : 12, R = 50, B = 26, T = 22, ih = H - T - B, pw = W - L - R, gw = pw / n;
     var kStep = stepFor(Math.max.apply(null, D.map(function (d) { return d.km || 0; })), [2, 5, 10, 15, 20, 25, 30, 40, 50]);
     var mStep = stepFor(Math.max.apply(null, D.map(function (d) { return d.run; })), [15, 30, 45, 60, 90, 120, 150, 180]);
-    var g = '';
+    var g = phaseBands(weeks.map(function (w) { return w.phase; }), L, gw, T, ih);
     for (var k = 0; k <= 4; k++) {
       var y = T + ih - ih * k / 4;
       g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y + '" y2="' + y + '" class="grid' + (k ? '' : ' base') + '"/>';
@@ -1610,7 +1627,18 @@
       g += '<polyline points="' + p.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ') +
         '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
       g += '<circle cx="' + p[n - 1][0].toFixed(1) + '" cy="' + p[n - 1][1].toFixed(1) + '" r="4" fill="' + s.color + '" stroke="#fff" stroke-width="2"/>';
-      starts.push({ x: p[0][0], p: p, label: s.label });
+      s.p = p;
+      starts.push({ x: p[0][0], p: p, label: s.label, color: s.color });
+    });
+    // Quality share (quality time / running time) under each point of the quality line,
+    // thinned out when the weeks are too narrow for the text.
+    // All below the line when each one has room above the baseline, otherwise all above it.
+    var pq = series[series.length - 1].p, every2 = Math.max(1, Math.ceil(30 / gw)), pctAbove = {};
+    var below = pq.every(function (q, i) { return i % every2 || q[1] + 15 <= T + ih - 3; });
+    D.forEach(function (d, i) {
+      if (i % every2) return;
+      if (!below) pctAbove[i] = true;
+      g += '<text x="' + pq[i][0].toFixed(1) + '" y="' + (below ? pq[i][1] + 15 : pq[i][1] - 7).toFixed(1) + '" class="vlbl halo" text-anchor="middle">' + d.pct + ' %</text>';
     });
     // Direct labels at the start of each line, over the weeks the text spans: above the line,
     // or below it when another line runs just above.
@@ -1625,12 +1653,19 @@
         return mean(ys) < mean(own) && top - Math.max.apply(null, ys) < 20; // runs above, closer than a text line
       });
       var y = crowded ? Math.min(low + 17, T + ih - 4) : Math.max(top - 7, T + 10);
-      g += '<text x="' + (e.x - 4).toFixed(1) + '" y="' + y.toFixed(1) + '" class="dlbl halo">' + esc(e.label) + '</text>';
+      // The quality name goes one line higher when quality % labels sit above the line under it
+      if (e.p === pq && !crowded && e.p.some(function (q, i) { return pctAbove[i] && q[0] <= x2 + gw / 2; })) y = Math.max(top - 19, T + 10);
+      g += '<text x="' + (e.x - 4).toFixed(1) + '" y="' + y.toFixed(1) + '" class="dlbl halo" style="fill:' + e.color + '">' + esc(e.label) + '</text>';
     });
-    D.forEach(function (d, i) {
-      g += '<rect class="hit" x="' + (L + gw * i) + '" y="' + T + '" width="' + gw + '" height="' + ih + '"><title>' +
-        esc(t('week', { n: d.index }) + (hasKm ? ' · ' + num(d.km) + ' km' : '') + ' · ' + t('runWeek', { d: Calc.fmtMinutes(d.run) }) +
-          ' · ' + t('qualMin', { d: Calc.fmtMinutes(Math.round(d.work)) }) + ' (' + d.pct + ' %)') + '</title></rect>';
+    // Hover: one point per line and per week, each with its own tooltip (the dot shows on hover).
+    series.forEach(function (s) {
+      D.forEach(function (d, i) {
+        var val = s.key === 'km' ? num(d.km) + ' km' : s.key === 'run' ? Calc.fmtMinutes(d.run) :
+          Calc.fmtMinutes(Math.round(d.work)) + ' (' + d.pct + ' % ' + t('volOfRun') + ')';
+        var cx = s.p[i][0].toFixed(1), cy = s.p[i][1].toFixed(1);
+        g += '<g class="pt"><circle class="pt-hit" cx="' + cx + '" cy="' + cy + '" r="8"/><circle class="pt-dot" cx="' + cx + '" cy="' + cy +
+          '" r="4" fill="' + s.color + '"/><title>' + esc(t('week', { n: d.index }) + ' · ' + s.label + (LANG === 'fr' ? ' : ' : ': ') + val) + '</title></g>';
+      });
     });
     var leg = series.map(function (s) {
       return '<span><i style="background:' + s.color + '"></i>' + esc(s.label) + ' <span class="muted">(' + esc(t(s.key === 'km' ? 'volLeft' : 'volRight')) + ')</span></span>';
@@ -1641,7 +1676,7 @@
   function trackHtml(plan) {
     var S = Track.series(plan, state.feedback), n = S.length;
     // Drawn at the panel's real width so text stays at its true size.
-    var W = Math.max(300, Math.min(900, ($('#result').clientWidth || 680) - 42)), H = 210, L = 48, B = 26, T = 10, ih = H - T - B, gw = (W - L) / n;
+    var W = Math.max(300, Math.min(900, ($('#result').clientWidth || 680) - 42)), H = 228, L = 48, B = 26, T = 28, ih = H - T - B, gw = (W - L) / n;
     var weekLbl = function (i) { return (LANG === 'fr' ? 'S' : 'W') + S[i].index; };
     var anyRated = S.some(function (x) { return x.rated; });
     var lastRated = -1;
@@ -1654,7 +1689,7 @@
     // Weekly bars: planned and actual side by side, 2px gap.
     var max = niceMax(Math.max.apply(null, S.map(function (x) { return Math.max(x.planned, x.actual); })));
     var bw = Math.max(3, Math.min(16, (gw - 8) / 2 - 1));
-    var bars = chartFrame(max, W, H, L, B, T, n, weekLbl);
+    var bars = phaseBands(S.map(function (x) { return x.phase; }), L, gw, T, ih) + chartFrame(max, W, H, L, B, T, n, weekLbl);
     S.forEach(function (x, i) {
       var cx = L + gw * (i + 0.5), hp = ih * x.planned / max, ha = ih * x.actual / max;
       bars += '<path d="' + topRounded(cx - bw - 1, T + ih - hp, bw, hp, 4) + '" fill="' + C_PLAN + '"/>';

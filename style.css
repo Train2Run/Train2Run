@@ -327,6 +327,11 @@ button:disabled { opacity: 0.4; cursor: default; }
 .chart .dlbl { fill: var(--ink); font-size: 12px; font-weight: 700; }
 .chart .dlbl.halo { stroke: var(--white); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke; }
 .chart .ax-t { font-weight: 600; }
+.chart .phlbl { fill: var(--green-dark); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; }
+.chart .vlbl { fill: var(--muted); font-size: 10px; font-weight: 600; }
+.chart .pt-hit { fill: transparent; }
+.chart .pt-dot { opacity: 0; stroke: var(--white); stroke-width: 2px; pointer-events: none; }
+.chart .pt:hover .pt-dot { opacity: 1; }
 .chart .hit { fill: transparent; }
 .chart .hit:hover { fill: rgba(36, 36, 40, 0.05); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.8rem; color: var(--ink); margin-bottom: 4px; }
