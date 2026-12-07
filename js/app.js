@@ -1923,6 +1923,8 @@
     if (s.adapted) rows.push(['f_note', t('adaptedNote')]);
     if (s.adjusted) rows.push(['f_note', t(s.slowEnd ? 'adjustedSlow' : 'adjustedNote')]);
     rows.push(['f_dur', s.walk ? t('durWalk', { t: Calc.fmtMinutes(Plan.totalMin(s)), w: s.walk }) : dur]);
+    // Target distance at the session's paces, warm-up, recoveries and cool-down included (not the walk)
+    if (typeof s.km === 'number' && s.km > 0) rows.push(['f_km', '≈ ' + num(s.km, 1) + ' km']);
     rows.push(['f_effort', s.effort + '/10 — ' + t(s.type === 'L' ? 'effL' + Math.min(5, Math.max(4, s.effort)) : 'eff' + Math.min(10, Math.max(2, s.effort)))]);
     rows.push(['f_load', num(s.load)]);
     return rows;

@@ -49,10 +49,9 @@ var Calc = (function () {
   /* Tempo pace by rep length, generalised from the reference table: each band's fast edge sits at its
      shortest rep and its slow edge at its longest rep, which gives a continuous curve (rep length in s →
      % slower than LT2): 45″ −1 %, 1′ +1 %, 3′ +3 %, 5′ +6 %, 12′ +9 %, linear in between, flat outside. */
-  // Very long reps (half, marathon): 15′ +10 %, 20′ +11 %.
-  var TEMPO_CURVE = [[45, -1], [60, 1], [180, 3], [300, 6], [720, 9], [900, 10], [1200, 11]];
+  // Very long reps (half 15′, marathon 20′) are not on the curve: they run at the pace of the long reps (Plan).
+  var TEMPO_CURVE = [[45, -1], [60, 1], [180, 3], [300, 6], [720, 9]];
   var TEMPO_RANGE = 1; // ± % around the target
-  var TEMPO_SLOW = 9;  // slow edge of the range up to 12′ reps; very long reps keep ±1 %
   function tempoPct(durSec) {
     var c = TEMPO_CURVE;
     if (durSec <= c[0][0]) return c[0][1];
@@ -64,7 +63,7 @@ var Calc = (function () {
   /** Tempo pace for one rep length: target and range (±1 %, kept within −1 % … +9 % of LT2). */
   function tempoPace(T, durSec) {
     var p = tempoPct(durSec);
-    var lo = Math.max(p - TEMPO_RANGE, TEMPO_CURVE[0][1]), hi = durSec > 720 ? p + TEMPO_RANGE : Math.min(p + TEMPO_RANGE, TEMPO_SLOW);
+    var lo = Math.max(p - TEMPO_RANGE, TEMPO_CURVE[0][1]), hi = Math.min(p + TEMPO_RANGE, TEMPO_CURVE[TEMPO_CURVE.length - 1][1]);
     return { pct: p, fast: T * (1 + lo / 100), slow: T * (1 + hi / 100), mid: T * (1 + p / 100) };
   }
   var RECOVERIES = [[45, 15], [180, 60], [360, 90], [600, 120]];

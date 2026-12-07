@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-tempo-cats';
+  var MODEL = '2026-12-vl-pace';
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -383,13 +383,15 @@ var Plan = (function () {
       thresholdMin: f.reps * f.dur / 60, dur: m.total, cooldown: m.cooldown,
       pace: { fast: rp.fast, slow: rp.slow, mid: rp.mid } });
   }
-  /** Tempo session of one rep category. minReps: fewest reps the load control may leave. */
+  /** Tempo session of one rep category. minReps: fewest reps the load control may leave.
+   *  paceSec: rep length that sets the pace, when not the rep's own (very long reps: the long reps' pace). */
   function tempoSession(date, t, pc) {
     var m = qualityMinutes({ reps: t.reps, rec: t.rec }, t.repSec);
-    var rp = Calc.tempoPace(pc.lt2, t.repSec);
-    return session(date, 'T', { cat: t.cat, reps: t.reps, repSec: t.repSec, rec: t.rec, minReps: t.minReps,
+    var rp = Calc.tempoPace(pc.lt2, t.paceSec || t.repSec);
+    var extra = t.paceSec ? { paceSec: t.paceSec } : {};
+    return session(date, 'T', Object.assign(extra, { cat: t.cat, reps: t.reps, repSec: t.repSec, rec: t.rec, minReps: t.minReps,
       thresholdMin: t.reps * t.repSec / 60, dur: m.total, cooldown: m.cooldown,
-      pace: { fast: rp.fast, slow: rp.slow, mid: rp.mid } });
+      pace: { fast: rp.fast, slow: rp.slow, mid: rp.mid } }));
   }
   function racePaceSession(date, spec, raceKey, racePace) {
     var repSec = racePace * spec.dist / 1000;
@@ -494,7 +496,9 @@ var Plan = (function () {
       if (k > 0 && k < ph.taper) reps = Math.round(rg[1] * Math.pow(TAPER_REPS, ph.taper - k));
       else if (assim) reps -= 1;
       return { cat: cat, reps: Math.max(1, reps), repSec: repSecOf(cat, level, inp.raceKey), rec: TCAT[cat].rec,
-        minReps: Math.max(1, Math.ceil(rg[0] / 2)) };
+        minReps: Math.max(1, Math.ceil(rg[0] / 2)),
+        // Very long reps run at the pace of the level's long reps (not slower: they stay a tempo)
+        paceSec: cat === 'vl' ? repSecOf('l', level, inp.raceKey) : 0 };
     }
     var warnings = [];
     if (arr.issues.length) warnings.push({ code: 'daysRules', rules: arr.issues });
@@ -938,7 +942,7 @@ var Plan = (function () {
         if (cur.w.phase !== 'race' && (cur.s.thresholdMin < THRESHOLD_MIN[0] || cur.s.thresholdMin > THRESHOLD_MIN[1])) issues.push({ code: 'thresholdVolume', date: ds });
         if (cur.s.pace.fast < lt2 * 0.99 - 0.5) issues.push({ code: 'tooFast', date: ds });
         // Tempo pace must follow the PRD curve for this exact rep length (F21: or its slow end when the runner chose it).
-        var want = Calc.tempoPace(lt2, cur.s.repSec), wantMid = cur.s.slowEnd ? want.slow : want.mid;
+        var want = Calc.tempoPace(lt2, cur.s.paceSec || cur.s.repSec), wantMid = cur.s.slowEnd ? want.slow : want.mid;
         if (Math.abs(cur.s.pace.mid - wantMid) > 0.5 || Math.abs(cur.s.pace.fast - want.fast) > 0.5 || Math.abs(cur.s.pace.slow - want.slow) > 0.5) {
           issues.push({ code: 'tempoPace', date: ds });
         }
