@@ -135,6 +135,7 @@ input:disabled { background: var(--grey-soft); color: var(--muted); }
 .phase { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding: 2px 8px; border-radius: 99px; }
 .phase-general { background: var(--green-soft); color: var(--green-dark); }
 .phase-specific { background: var(--orange-soft); color: var(--orange-ink); }
+.phase-taper { background: var(--grey-soft); color: var(--grey); }
 .phase-race { background: var(--red-soft); color: var(--red-ink); }
 
 .sess { border-top: 1px solid var(--line); }
@@ -283,6 +284,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .cal-tot-day { padding: 6px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; font-size: 0.75rem; min-width: 0; overflow-wrap: anywhere; }
 .cal-tot-day b { color: var(--ink); }
 .cal-km { color: var(--ink); white-space: nowrap; }
+.cal-thr { color: var(--ink); white-space: nowrap; }
 .cal-load { color: var(--muted); }
 .chip { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.72rem; font-weight: 700; line-height: 1.25; padding: 3px 5px; border: 0; border-left: 3px solid; border-radius: var(--radius-small); cursor: pointer; overflow-wrap: break-word; }
 .panel.result { container-type: inline-size; }

@@ -49,8 +49,10 @@ var Calc = (function () {
   /* Tempo pace by rep length, generalised from the reference table: each band's fast edge sits at its
      shortest rep and its slow edge at its longest rep, which gives a continuous curve (rep length in s →
      % slower than LT2): 45″ −1 %, 1′ +1 %, 3′ +3 %, 5′ +6 %, 12′ +9 %, linear in between, flat outside. */
-  var TEMPO_CURVE = [[45, -1], [60, 1], [180, 3], [300, 6], [720, 9]];
+  // Very long reps (half, marathon): 15′ +10 %, 20′ +11 %.
+  var TEMPO_CURVE = [[45, -1], [60, 1], [180, 3], [300, 6], [720, 9], [900, 10], [1200, 11]];
   var TEMPO_RANGE = 1; // ± % around the target
+  var TEMPO_SLOW = 9;  // slow edge of the range up to 12′ reps; very long reps keep ±1 %
   function tempoPct(durSec) {
     var c = TEMPO_CURVE;
     if (durSec <= c[0][0]) return c[0][1];
@@ -62,7 +64,7 @@ var Calc = (function () {
   /** Tempo pace for one rep length: target and range (±1 %, kept within −1 % … +9 % of LT2). */
   function tempoPace(T, durSec) {
     var p = tempoPct(durSec);
-    var lo = Math.max(p - TEMPO_RANGE, TEMPO_CURVE[0][1]), hi = Math.min(p + TEMPO_RANGE, TEMPO_CURVE[TEMPO_CURVE.length - 1][1]);
+    var lo = Math.max(p - TEMPO_RANGE, TEMPO_CURVE[0][1]), hi = durSec > 720 ? p + TEMPO_RANGE : Math.min(p + TEMPO_RANGE, TEMPO_SLOW);
     return { pct: p, fast: T * (1 + lo / 100), slow: T * (1 + hi / 100), mid: T * (1 + p / 100) };
   }
   var RECOVERIES = [[45, 15], [180, 60], [360, 90], [600, 120]];
@@ -178,22 +180,26 @@ var Calc = (function () {
   }
 
   /* ---------- Heart rates ---------- */
+  // Estimated LT1 / LT2 heart rates, as a share of max HR, by running level
+  var HR_LT = { beginner: [0.77, 0.84], intermediate: [0.80, 0.87], advanced: [0.82, 0.89] };
   function heartRates(profile) {
     var age = parseFloat(profile.age);
     var est = age > 0 ? Math.round(208 - 0.7 * age) : null;
     var maxIn = parseFloat(profile.hrMax), l1In = parseFloat(profile.hrLT1), l2In = parseFloat(profile.hrLT2);
     var max = maxIn > 0 ? Math.round(maxIn) : est;
     if (!max) return null;
+    // Estimated thresholds (% of max HR) depend on the running level
+    var pct = HR_LT[profile.level] || HR_LT.intermediate;
     var res = {
       max: max, maxEst: !(maxIn > 0),
-      lt1: l1In > 0 ? Math.round(l1In) : Math.round(0.80 * max), lt1Est: !(l1In > 0),
-      lt2: l2In > 0 ? Math.round(l2In) : Math.round(0.89 * max), lt2Est: !(l2In > 0),
+      lt1: l1In > 0 ? Math.round(l1In) : Math.round(pct[0] * max), lt1Est: !(l1In > 0),
+      lt2: l2In > 0 ? Math.round(l2In) : Math.round(pct[1] * max), lt2Est: !(l2In > 0),
       warning: false
     };
     if (!(res.lt1 < res.lt2 && res.lt2 < res.max)) {
       res.warning = true;
-      res.lt1 = Math.round(0.80 * max); res.lt1Est = true;
-      res.lt2 = Math.round(0.89 * max); res.lt2Est = true;
+      res.lt1 = Math.round(pct[0] * max); res.lt1Est = true;
+      res.lt2 = Math.round(pct[1] * max); res.lt2Est = true;
     }
     // Easy running (endurance fondamentale): 60–70 % of max HR.
     var easyLo = Math.round(0.60 * max), easyHi = Math.min(Math.round(0.70 * max), res.lt1 - 1);

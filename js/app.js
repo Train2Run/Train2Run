@@ -1459,8 +1459,9 @@
       var ds = Plan.iso(d), inPlan = ds >= plan.startDate && ds <= plan.raceDate;
       if (Plan.weekday(d) === 0 && d > start) { h += calWeekCell(row); row = null; }
       (byDate[ds] || []).forEach(function (s) {
-        row = row || { index: weekOf[ds].index, total: 0, load: 0, km: 0, hasKm: true };
+        row = row || { index: weekOf[ds].index, total: 0, load: 0, km: 0, hasKm: true, thr: 0 };
         row.total += Plan.totalMin(s);
+        row.thr += thrOf(s);
         row.load += s.load;
         if (typeof s.km === 'number') row.km += s.km; else row.hasKm = false; // plans built before the distance
       });
@@ -1477,12 +1478,19 @@
   }
   /** Target weekly distance, "52 km" (older plans without it: ''). */
   function fmtKm(w) { return typeof w.km === 'number' ? num(w.km) + ' km' : ''; }
-  /** Right of each calendar row: the row's training time, target distance and load (empty without sessions). */
+  /** Minutes at threshold of a session: tempo reps only. */
+  function thrOf(s) { return s.type === 'T' && s.reps && s.repSec ? s.reps * s.repSec / 60 : 0; }
+  /** Weekly minutes at threshold, rounded ("1 h 05"); '' without tempo. */
+  function fmtThr(min) { return min > 0 ? Calc.fmtMinutes(Math.round(min)) : ''; }
+  function weekThr(w) { return w.sessions.reduce(function (a, s) { return a + thrOf(s); }, 0); }
+  /** Right of each calendar row: the row's training time, time at threshold, target distance and load (empty without sessions). */
   function calWeekCell(w) {
     if (!w) return '<div class="cal-tot cal-tot-day"></div>';
-    var km = w.hasKm ? num(w.km) + ' km' : '';
-    return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + ' · ' + Calc.fmtMinutes(w.total) + (km ? ' · ' + t('kmTarget', { d: km }) : '') + ' · ' + t('load', { n: num(w.load) })) + '">' +
+    var km = w.hasKm ? num(w.km) + ' km' : '', thr = fmtThr(w.thr);
+    return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + ' · ' + Calc.fmtMinutes(w.total) + (thr ? ' · ' + t('thrWeek', { d: thr }) : '') +
+      (km ? ' · ' + t('kmTarget', { d: km }) : '') + ' · ' + t('load', { n: num(w.load) })) + '">' +
       '<b><span class="full">' + esc(Calc.fmtMinutes(w.total)) + '</span><span class="short">' + esc(Calc.fmtMinutes(w.total).replace(/\s+/g, '')) + '</span></b>' +
+      (thr ? '<span class="cal-thr"><span class="full">' + esc(thr) + '</span><span class="short">' + esc(thr.replace(/\s+/g, '')) + '</span><span class="cal-lw"> ' + esc(t('calThr')) + '</span></span>' : '') +
       (km ? '<span class="cal-km">' + esc(km) + '</span>' : '') +
       '<span class="cal-load"><span class="cal-lw">' + esc(t('calLoad')) + ' </span>' + esc(num(w.load)) + '</span></div>';
   }
@@ -1680,7 +1688,7 @@
   function weekGridHtml(map, ppg, hilly) {
     var cells = '';
     for (var d = 0; d < 7; d++) {
-      var x = map[d], f = x && x[1] ? Plan.FORMATS[Plan.hillFormat(x[1], hilly)] : null, p = ppg[d];
+      var x = map[d], f = x && x[1] && x[0] !== 'T' ? Plan.FORMATS[Plan.hillFormat(x[1], hilly)] : null, p = ppg[d]; // tempo reps change week to week
       var main = x || p ? (x ? x[0] : 'PPG') : 'rest';
       // Full name, or the short one on a phone ("Foot.", "SL")
       var nm = function (k) { return '<span class="full">' + esc(t('n_' + k)) + '</span><span class="short">' + esc(t('s_' + k)) + '</span>'; };
@@ -1727,7 +1735,7 @@
     if (ref) ref.sessions.forEach(function (s) { if (s.type === 'PPG') ppg[s.wd] = true; });
     var items = '';
     for (var d = 0; d < 7; d++) {
-      var x = plan.map[d], f = x && x[1] ? Plan.FORMATS[Plan.hillFormat(x[1], plan.hilly)] : null;
+      var x = plan.map[d], f = x && x[1] && x[0] !== 'T' ? Plan.FORMATS[Plan.hillFormat(x[1], plan.hilly)] : null;
       if (!x && !ppg[d]) continue;
       items += '<span class="wl-d"><b>' + esc(t('wd' + d)) + '</b> <span class="tag tag-' + (x ? x[0] : 'PPG') + '">' + esc(t('s_' + (x ? x[0] : 'PPG'))) +
         (f ? ' ' + esc(f.reps + '×' + fmtLen(f.dur)) : '') + (x && ppg[d] ? ' + ' + esc(t('s_PPG')) : '') + '</span></span>';
@@ -1766,7 +1774,7 @@
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
-      '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
+      '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + (fmtThr(weekThr(w)) ? ' · ' + esc(t('thrWeek', { d: fmtThr(weekThr(w)) })) : '') + (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
     var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
     for (var o = 0; o < 7; o++) {
       var d = Plan.addDays(start, o);

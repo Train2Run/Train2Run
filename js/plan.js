@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-week-km';
+  var MODEL = '2026-12-tempo-cats';
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -42,6 +42,78 @@ var Plan = (function () {
     return !!dist && (parseFloat(dplus) || 0) / (dist / 1000) >= HILLY_PER_KM;
   }
   function hillFormat(fmtId, hilly) { return hilly && HILLY_FMT[fmtId] ? HILLY_FMT[fmtId] : fmtId; }
+
+  /* ---------- Phases (PRD › "Threshold sessions") ---------- */
+  /** Taper weeks, race week included. */
+  var TAPER_WEEKS = { '5k': 1, '10k': 1, half: 2, marathon: 3 };
+  /** Specific-phase weeks, by distance and plan length (n weeks). */
+  function specWeeks(raceKey, n) {
+    if (raceKey === '5k') return n <= 8 ? 3 : 4;
+    if (raceKey === '10k') return n <= 8 ? 4 : 5;
+    return n <= 8 ? 4 : n <= 12 ? 5 : 6;
+  }
+  /** { taper, spec } for an n-week plan: at least one general week when the plan allows it,
+   *  and never a general week in the last 3 (race-pace sessions at W-2 and W-1). */
+  function phaseWeeks(raceKey, n) {
+    var taper = Math.min(TAPER_WEEKS[raceKey] || 1, n);
+    return { taper: taper, spec: Math.max(0, Math.min(specWeeks(raceKey, n), n - taper - 1), Math.min(n, 3) - taper) };
+  }
+
+  /* ---------- Sub-threshold sessions: rep categories, weekly rotation, progression ---------- */
+  /** Rep length and recovery (s): very short, short, medium, long, very long (half 15′, marathon 20′).
+   *  Long reps: 12′ for beginners, 10′ for advanced runners. */
+  var TCAT = { vs: { dur: 45, rec: 15 }, s: { dur: 180, rec: 60 }, m: { dur: 360, rec: 90 }, l: { dur: 480, rec: 120 },
+    vl: { dur: 900, rec: 180 } };  /** Reps at the first week → at the last specific week, by level (time at threshold per session:
+   *  beginner 12–15′ → ~25′, intermediate 15–20′ → 30–35′, advanced 25–30′ → ~40′). */
+  var TREPS = {
+    beginner: { vs: [16, 28], s: [4, 8], m: [2, 4], l: [1, 2], vl: { half: [1, 2], marathon: [1, 1] } },
+    intermediate: { vs: [20, 32], s: [5, 10], m: [3, 5], l: [2, 4], vl: { half: [2, 2], marathon: [1, 2] } },
+    advanced: { vs: [34, 44], s: [9, 13], m: [5, 7], l: [3, 4], vl: { half: [2, 3], marathon: [2, 2] } }
+  };
+  var TAPER_REPS = 0.75; // each taper week: 75 % of the peak reps, then 75 % of that
+  var THRESHOLD_MIN = [5, 45]; // check: minutes at threshold in one tempo session (outside race week)
+  function repSecOf(cat, level, raceKey) {
+    if (cat === 'vl') return raceKey === 'marathon' ? 1200 : 900;
+    if (cat === 'l' && level === 'beginner') return 720;
+    if (cat === 'l' && level === 'advanced') return 600;
+    return TCAT[cat].dur;
+  }
+  function repRange(cat, level, raceKey) {
+    var t = TREPS[level] || TREPS.intermediate;
+    return cat === 'vl' ? (t.vl[raceKey] || t.vl.half) : t[cat];
+  }
+  /** Categories of the week's tempo sessions, longest reps first.
+   *  weekNo: week of the plan (1…) · spec: week of the specific phase of a half or marathon (1…), else 0.
+   *  2 sessions: A weeks (1st, 3rd…) short + medium, B weeks very short + long.
+   *  Half and marathon, specific phase, 3-week cycle: A short + long, B very short + very long, C medium + very long.
+   *  1 session: short, very short, medium, long in turn (specific half / marathon: long, very long, very long).
+   *  3 sessions: the pair plus a medium session; when the pair has it already, long (general) or short (specific). */
+  function weekCats(nT, weekNo, spec) {
+    if (nT <= 0) return [];
+    var pair;
+    if (spec) pair = [['l', 's'], ['vl', 'vs'], ['vl', 'm']][(spec - 1) % 3];
+    else pair = weekNo % 2 === 1 ? ['m', 's'] : ['l', 'vs'];
+    if (nT === 1) return spec ? [pair[0]] : [['s', 'vs', 'm', 'l'][(weekNo - 1) % 4]];
+    if (nT === 2) return pair;
+    var third = pair.indexOf('m') < 0 ? 'm' : spec ? 's' : 'l';
+    return pair.concat([third]).sort(function (a, b) { return repRank(a) - repRank(b); });
+  }
+  function repRank(cat) { return ['vl', 'l', 'm', 's', 'vs'].indexOf(cat); } // longest reps first
+  /** Weekday → category for the T days of a week pattern: the longest reps furthest from the long run,
+   *  the shortest the day before it. */
+  function tempoDays(map, weekNo, spec) {
+    var lDay = -1, tDays = [];
+    for (var d = 0; d < 7; d++) {
+      if (!map[d]) continue;
+      if (map[d][0] === 'L') lDay = d;
+      if (map[d][0] === 'T') tDays.push(d);
+    }
+    var gap = function (d) { return lDay < 0 ? 7 - d : ((lDay - d + 7) % 7 || 7); };
+    tDays.sort(function (a, b) { return gap(b) - gap(a); });
+    var cats = weekCats(tDays.length, weekNo, spec), out = {};
+    tDays.forEach(function (d, i) { out[d] = cats[i]; });
+    return out;
+  }
 
   /* ---------- Weekly templates (index 0 = Monday) ---------- */
   var SIX_A = [null, ['T', '3x10'], ['E'], ['T', '5x6'], ['E'], ['T', '10x3'], ['L']];
@@ -311,6 +383,14 @@ var Plan = (function () {
       thresholdMin: f.reps * f.dur / 60, dur: m.total, cooldown: m.cooldown,
       pace: { fast: rp.fast, slow: rp.slow, mid: rp.mid } });
   }
+  /** Tempo session of one rep category. minReps: fewest reps the load control may leave. */
+  function tempoSession(date, t, pc) {
+    var m = qualityMinutes({ reps: t.reps, rec: t.rec }, t.repSec);
+    var rp = Calc.tempoPace(pc.lt2, t.repSec);
+    return session(date, 'T', { cat: t.cat, reps: t.reps, repSec: t.repSec, rec: t.rec, minReps: t.minReps,
+      thresholdMin: t.reps * t.repSec / 60, dur: m.total, cooldown: m.cooldown,
+      pace: { fast: rp.fast, slow: rp.slow, mid: rp.mid } });
+  }
   function racePaceSession(date, spec, raceKey, racePace) {
     var repSec = racePace * spec.dist / 1000;
     var m = qualityMinutes({ reps: spec.reps, rec: spec.rec }, repSec);
@@ -401,7 +481,21 @@ var Plan = (function () {
     var racePace = inp.targetSec / (Calc.DIST[inp.raceKey] / 1000);
     var long = inp.raceKey === 'half' || inp.raceKey === 'marathon';
     var hilly = isHilly(inp.dplus, inp.raceKey); // F22
-    var nGeneral = Math.max(nBlocks - 3, 0);
+    var nGeneral = Math.max(nBlocks - 3, 0); // easy-run progression
+    var ph = phaseWeeks(inp.raceKey, nBlocks), nProg = nBlocks - ph.taper; // tempo reps grow up to the last specific week
+    var level = TREPS[inp.level] ? inp.level : 'intermediate';
+    /** Tempo of category cat: reps from the progress through the plan (very long: through the specific phase),
+     *  75 % per taper week, one rep fewer in an absorption week. */
+    function tempoSpec(cat, k, assim) {
+      var rg = repRange(cat, level, inp.raceKey), p;
+      if (cat === 'vl') p = ph.spec > 1 ? Math.min(1, (ph.taper + ph.spec - 1 - k) / (ph.spec - 1)) : 1;
+      else p = nProg > 1 ? Math.min(1, (nBlocks - 1 - k) / (nProg - 1)) : 1;
+      var reps = Math.round(rg[0] + (rg[1] - rg[0]) * Math.max(0, p));
+      if (k > 0 && k < ph.taper) reps = Math.round(rg[1] * Math.pow(TAPER_REPS, ph.taper - k));
+      else if (assim) reps -= 1;
+      return { cat: cat, reps: Math.max(1, reps), repSec: repSecOf(cat, level, inp.raceKey), rec: TCAT[cat].rec,
+        minReps: Math.max(1, Math.ceil(rg[0] / 2)) };
+    }
     var warnings = [];
     if (arr.issues.length) warnings.push({ code: 'daysRules', rules: arr.issues });
     if (inp.maxWeekly && inp.maxWeekly < tpl.range[0]) warnings.push({ code: 'maxBelowTemplate', min: tpl.range[0] });
@@ -414,10 +508,12 @@ var Plan = (function () {
       var cs = confFor(iso(wStart));
       pc = pcFor(iso(wStart));
       var rpDay = cs.rpDay, lk = lp.byK[k] || { dur: 0 };
-      var phase = k === 0 ? 'race' : (k <= 2 ? 'specific' : 'general');
+      var phase = k === 0 ? 'race' : k < ph.taper ? 'taper' : k < ph.taper + ph.spec ? 'specific' : 'general';
       var gi = nBlocks - 1 - k;
-      var prog = phase === 'general' ? (nGeneral > 1 ? gi / (nGeneral - 1) : 1) : 1;
-      var reduced = phase === 'general' && cs.runs >= 5 && gi < Math.floor(nGeneral / 3);
+      var prog = k >= 3 ? (nGeneral > 1 ? gi / (nGeneral - 1) : 1) : 1;
+      var reduced = k >= 3 && cs.runs >= 5 && gi < Math.floor(nGeneral / 3); // lighter X-sessions in the first third
+      // A / B weeks from the first week; half and marathon: A / B / C weeks through the specific phase
+      var tDays = tempoDays(cs.arr.map, gi + 1, long && phase === 'specific' ? ph.taper + ph.spec - k : 0);
       var week = { index: nBlocks - k, k: k, phase: phase, start: iso(wStart), end: iso(addDays(D, -7 * k)),
         firstDay: iso(wStart < S ? S : wStart), sessions: [], runs: cs.runs, tpl: cs.key, lt2: pc.lt2, easyFast: pc.easyFast };
       // A new week setup: one more run (F20), or the same runs on another rotation (changed from the next Monday)
@@ -444,7 +540,7 @@ var Plan = (function () {
           var item = cs.arr.map[weekday(date)];
           if (!item) continue;
           var type = item[0], s;
-          if (phase === 'specific' && weekday(date) === rpDay) {
+          if ((k === 1 || k === 2) && weekday(date) === rpDay) {
             s = racePaceSession(date, RACE_PACE[inp.raceKey][k === 2 ? 0 : 1], inp.raceKey, racePace);
           } else if (type === 'E') {
             s = easySession(date, type, eDur, pc);
@@ -452,15 +548,16 @@ var Plan = (function () {
             s = easySession(date, type, lk.dur, pc);
             if (lk.assim) { s.assim = true; s.walk = lk.walk; s.load = loadOf(s); }
             if (lk.fast) s.fast = true;
+          } else if (type === 'T') {
+            s = tempoSession(date, tempoSpec(tDays[weekday(date)], k, lk.assim), pc);
           } else {
             var fmtId = hillFormat(item[1], hilly);
             if (reduced && REDUCED[fmtId]) fmtId = REDUCED[fmtId];
-            if (long && k === 1 && daysBetween(date, D) <= 10 && type === 'T' && FORMATS[fmtId].reps * FORMATS[fmtId].dur > 1200) fmtId = '2x10';
             s = thresholdSession(date, fmtId, pc);
           }
           week.sessions.push(s);
         }
-        addDoubles(week, inp, pc);
+        addDoubles(week, inp, pc, function (cat) { return tempoSpec(cat, k, lk.assim); });
         // The long run stays the longest session of the week (running time), except while it tapers.
         var maxOther = 0, lSess = null;
         week.sessions.forEach(function (x) { if (x.type === 'L') lSess = x; else maxOther = Math.max(maxOther, x.dur); });
@@ -517,7 +614,7 @@ var Plan = (function () {
   var LOAD = { step: 0.10, acwrMax: 1.3, shareGeneral: 0.25, shareSpecific: 0.30, taperMax: 0.8 };
   function isFull(w) { return w.firstDay === w.start; }
   function workMin(s) { return (s.type === 'T' || s.type === 'X' || s.type === 'RP') ? s.reps * s.repSec / 60 : 0; }
-  function shareLimit(w) { return w.phase === 'specific' ? LOAD.shareSpecific : LOAD.shareGeneral; }
+  function shareLimit(w) { return w.phase === 'general' ? LOAD.shareGeneral : LOAD.shareSpecific; }
   function recalc(w) {
     w.total = w.sessions.reduce(function (a, s) { return a + totalMin(s); }, 0);
     w.load = w.sessions.reduce(function (a, s) { return a + s.load; }, 0);
@@ -548,17 +645,23 @@ var Plan = (function () {
       if (!l || l.dur - 5 < Math.max(50, maxOtherRun(w)) || shareAfter(w, 5) > shareLimit(w)) return false;
       setDur(l, l.dur - 5); return true;
     },
-    // Lighter threshold or X-session format (one rep fewer, or the next lighter format).
+    // Lighter tempo (one rep fewer, down to half its starting reps) or X-session (the next lighter format).
     // Picks the reduction that removes the least work, so the week changes as little as possible.
     Q: function (w, pc) {
       var best = -1, bestDrop = Infinity;
       w.sessions.forEach(function (s, i) {
-        if ((s.type !== 'T' && s.type !== 'X') || !REDUCED[s.fmt]) return;
-        var f = FORMATS[REDUCED[s.fmt]], drop = workMin(s) - f.reps * f.dur / 60;
+        var drop;
+        if (s.type === 'T' && s.cat) { if (s.reps <= (s.minReps || 1)) return; drop = s.repSec / 60; }
+        else if ((s.type === 'T' || s.type === 'X') && REDUCED[s.fmt]) { var f = FORMATS[REDUCED[s.fmt]]; drop = workMin(s) - f.reps * f.dur / 60; }
+        else return;
         if (drop < bestDrop) { best = i; bestDrop = drop; }
       });
       if (best < 0) return false;
       var old = w.sessions[best];
+      if (old.cat) {
+        old.reps -= 1; old.thresholdMin = old.reps * old.repSec / 60; old.adapted = true;
+        requal(old); return true;
+      }
       var n = thresholdSession(toDate(old.date), REDUCED[old.fmt], pc);
       n.adapted = true;
       if (old.pm) n.pm = true;
@@ -761,11 +864,12 @@ var Plan = (function () {
 
   /** F16 double threshold (advanced runners): the first N tempo days get an evening tempo session.
    *  Never on X-session or race-pace days (only type T), never in race week (not called there). */
-  function addDoubles(week, inp, pc) {
+  function addDoubles(week, inp, pc, specOf) {
     var n = Math.min(3, inp.doubles || 0);
     if (!n) return;
     week.sessions.filter(function (s) { return s.type === 'T'; }).slice(0, n).forEach(function (am) {
-      var pm = thresholdSession(toDate(am.date), am.repSec <= 180 ? '20x45s' : '10x3', pc);
+      // Evening: shorter reps than the morning (very short after short or very short reps, else short)
+      var pm = tempoSession(toDate(am.date), specOf(am.repSec <= 180 ? 'vs' : 's'), pc);
       pm.pm = true; am.am = true;
       week.sessions.splice(week.sessions.indexOf(am) + 1, 0, pm);
     });
@@ -829,9 +933,9 @@ var Plan = (function () {
       if (cur.s.type === 'X' && ((n1 && isQ(n1.s.type)) || (n2 && isQ(n2.s.type)))) issues.push({ code: 'xRecovery', date: ds });
       var wRuns = cur.w.runs || plan.runs, lt2 = cur.w.lt2 || plan.paces.lt2, easyFast = cur.w.easyFast || plan.paces.easyFast;
       if (wRuns === 3 && cur.w.phase !== 'race' && n1 && n1.w.phase !== 'race' && (n1.w.runs || plan.runs) === 3) issues.push({ code: 'noRestDay', date: ds });
-      if (cur.s.type === 'RP' && cur.w.phase !== 'specific') issues.push({ code: 'racePaceTooEarly', date: ds });
+      if (cur.s.type === 'RP' && cur.w.k > 2) issues.push({ code: 'racePaceTooEarly', date: ds });
       if (cur.s.type === 'T') {
-        if (cur.w.phase !== 'race' && (cur.s.thresholdMin < 15 || cur.s.thresholdMin > 30)) issues.push({ code: 'thresholdVolume', date: ds });
+        if (cur.w.phase !== 'race' && (cur.s.thresholdMin < THRESHOLD_MIN[0] || cur.s.thresholdMin > THRESHOLD_MIN[1])) issues.push({ code: 'thresholdVolume', date: ds });
         if (cur.s.pace.fast < lt2 * 0.99 - 0.5) issues.push({ code: 'tooFast', date: ds });
         // Tempo pace must follow the PRD curve for this exact rep length (F21: or its slow end when the runner chose it).
         var want = Calc.tempoPace(lt2, cur.s.repSec), wantMid = cur.s.slowEnd ? want.slow : want.mid;
@@ -869,6 +973,7 @@ var Plan = (function () {
 
   return {
     MODEL: MODEL, LONG: LONG, MIN_WEEKS: MIN_WEEKS, longPlan: longPlan, totalMin: totalMin, sessionKm: sessionKm,
+    TCAT: TCAT, TREPS: TREPS, TAPER_WEEKS: TAPER_WEEKS, phaseWeeks: phaseWeeks, weekCats: weekCats, tempoDays: tempoDays,
     FORMATS: FORMATS, TEMPLATES: TEMPLATES, effortFor: effortFor, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
     templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues, weekAfter: weekAfter, weekPreview: weekPreview,
     isHilly: isHilly, hillFormat: hillFormat, HILLY_PER_KM: HILLY_PER_KM,
