@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-vl-pace';
+  var MODEL = '2026-12-rp-share';
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -63,24 +63,23 @@ var Plan = (function () {
   /** Rep length and recovery (s): very short, short, medium, long, very long (half 15′, marathon 20′).
    *  Long reps: 12′ for beginners, 10′ for advanced runners. */
   var TCAT = { vs: { dur: 45, rec: 15 }, s: { dur: 180, rec: 60 }, m: { dur: 360, rec: 90 }, l: { dur: 480, rec: 120 },
-    vl: { dur: 900, rec: 180 } };  /** Reps at the first week → at the last specific week, by level (time at threshold per session:
-   *  beginner 12–15′ → ~25′, intermediate 15–20′ → 30–35′, advanced 25–30′ → ~40′). */
-  var TREPS = {
-    beginner: { vs: [16, 28], s: [4, 8], m: [2, 4], l: [1, 2], vl: { half: [1, 2], marathon: [1, 1] } },
-    intermediate: { vs: [20, 32], s: [5, 10], m: [3, 5], l: [2, 4], vl: { half: [2, 2], marathon: [1, 2] } },
-    advanced: { vs: [34, 44], s: [9, 13], m: [5, 7], l: [3, 4], vl: { half: [2, 3], marathon: [2, 2] } }
+    vl: { dur: 900, rec: 180 } };
+  /** Work minutes per tempo session: one line from the first week (TSTART, by level) to the last specific week
+   *  (TPEAK, by level and race). Each session takes the reps of its category closest to that target. */
+  var TSTART = { beginner: 13, intermediate: 17, advanced: 27 };
+  var TPEAK = {
+    beginner: { '5k': 22, '10k': 25, half: 28, marathon: 30 },
+    intermediate: { '5k': 30, '10k': 35, half: 40, marathon: 42 },
+    advanced: { '5k': 40, '10k': 45, half: 50, marathon: 55 }
   };
-  var TAPER_REPS = 0.75; // each taper week: 75 % of the peak reps, then 75 % of that
-  var THRESHOLD_MIN = [5, 45]; // check: minutes at threshold in one tempo session (outside race week)
+  var VS_MAX = { beginner: 28, intermediate: 36, advanced: 44 }; // very short reps (45″/15″): most reps in a session
+  var TAPER_REPS = 0.75; // each taper week: 75 % of the peak minutes, then 75 % of that
+  var THRESHOLD_MIN = [5, 60]; // check: minutes at threshold in one tempo session (outside race week)
   function repSecOf(cat, level, raceKey) {
     if (cat === 'vl') return raceKey === 'marathon' ? 1200 : 900;
     if (cat === 'l' && level === 'beginner') return 720;
     if (cat === 'l' && level === 'advanced') return 600;
     return TCAT[cat].dur;
-  }
-  function repRange(cat, level, raceKey) {
-    var t = TREPS[level] || TREPS.intermediate;
-    return cat === 'vl' ? (t.vl[raceKey] || t.vl.half) : t[cat];
   }
   /** Categories of the week's tempo sessions, longest reps first.
    *  weekNo: week of the plan (1…) · spec: week of the specific phase of a half or marathon (1…), else 0.
@@ -485,18 +484,49 @@ var Plan = (function () {
     var hilly = isHilly(inp.dplus, inp.raceKey); // F22
     var nGeneral = Math.max(nBlocks - 3, 0); // easy-run progression
     var ph = phaseWeeks(inp.raceKey, nBlocks), nProg = nBlocks - ph.taper; // tempo reps grow up to the last specific week
-    var level = TREPS[inp.level] ? inp.level : 'intermediate';
-    /** Tempo of category cat: reps from the progress through the plan (very long: through the specific phase),
-     *  75 % per taper week, one rep fewer in an absorption week. */
+    var level = TSTART[inp.level] ? inp.level : 'intermediate';
+    var tStart = TSTART[level], tPeak = TPEAK[level][inp.raceKey] || TPEAK[level]['10k'];
+    // Floor: the shortest session of the last normal week, at most that week's target (so rounding up never compounds)
+    var tK = null, tNormal = false, tMins = [], tFloor = 0;
+    /** Target work minutes of a tempo session in week k: start → peak through the plan, 75 % per taper week. */
+    function tempoTarget(k) {
+      if (k > 0 && k < ph.taper) return tPeak * Math.pow(TAPER_REPS, ph.taper - k);
+      var p = nProg > 1 ? Math.min(1, (nBlocks - 1 - k) / (nProg - 1)) : 1;
+      return tStart + (tPeak - tStart) * Math.max(0, p);
+    }
+    /** Tempo of category cat in week k: the reps closest to the target minutes, never more than 1′ under the floor
+     *  unless the extra rep would overshoot the target by more than 25 % (absorption and taper weeks aside);
+     *  very short reps capped by level.
+     *  Very long reps: a set number of reps (peak ÷ 15′ half / 20′ marathon), the rep length grows up to 15′ / 20′.
+     *  Absorption week: one rep fewer (very long: about one long rep less in all). */
     function tempoSpec(cat, k, assim) {
-      var rg = repRange(cat, level, inp.raceKey), p;
-      if (cat === 'vl') p = ph.spec > 1 ? Math.min(1, (ph.taper + ph.spec - 1 - k) / (ph.spec - 1)) : 1;
-      else p = nProg > 1 ? Math.min(1, (nBlocks - 1 - k) / (nProg - 1)) : 1;
-      var reps = Math.round(rg[0] + (rg[1] - rg[0]) * Math.max(0, p));
-      if (k > 0 && k < ph.taper) reps = Math.round(rg[1] * Math.pow(TAPER_REPS, ph.taper - k));
-      else if (assim) reps -= 1;
-      return { cat: cat, reps: Math.max(1, reps), repSec: repSecOf(cat, level, inp.raceKey), rec: TCAT[cat].rec,
-        minReps: Math.max(1, Math.ceil(rg[0] / 2)),
+      var taper = k > 0 && k < ph.taper;
+      if (k !== tK) {
+        if (tK !== null && tNormal && tMins.length) tFloor = Math.min(tempoTarget(tK), Math.min.apply(null, tMins));
+        tMins = []; tK = k; tNormal = !assim && !taper;
+      }
+      var target = tempoTarget(k), floor = assim || taper ? 0 : tFloor, lDur = repSecOf('l', level, inp.raceKey) / 60;
+      var reps, len, capped = false;
+      if (cat === 'vl') {
+        // Same number of reps all along (peak ÷ max length); the rep length grows with the target
+        var maxLen = repSecOf('vl', level, inp.raceKey) / 60, minLen = lDur + 1;
+        reps = Math.max(1, Math.round(tPeak / maxLen));
+        len = Math.min(maxLen, Math.max(minLen, Math.round(target / reps)));
+        while (reps * len < floor - 1 && len < maxLen) len++;
+        if (assim) len = Math.max(lDur, Math.round((reps * len - lDur) / reps));
+      } else {
+        len = repSecOf(cat, level, inp.raceKey) / 60;
+        reps = Math.max(1, Math.round(target / len));
+        // 1′ of tolerance; no extra rep that would overshoot the target by more than 25 % (12′ reps of beginners)
+        var up = Math.ceil((floor - 1) / len - 1e-9);
+        if (reps * len < floor - 1 && up * len <= target * 1.25) reps = up;
+        if (cat === 'vs' && reps > VS_MAX[level]) { reps = VS_MAX[level]; capped = true; }
+        if (assim) reps = Math.max(1, reps - 1);
+      }
+      if (!capped && tNormal) tMins.push(reps * len);
+      var startReps = cat === 'vl' ? 1 : Math.max(1, Math.round(tStart / len));
+      return { cat: cat, reps: reps, repSec: Math.round(len * 60), rec: TCAT[cat].rec,
+        minReps: Math.max(1, Math.ceil(startReps / 2)),
         // Very long reps run at the pace of the level's long reps (not slower: they stay a tempo)
         paceSec: cat === 'vl' ? repSecOf('l', level, inp.raceKey) : 0 };
     }
@@ -615,10 +645,15 @@ var Plan = (function () {
   /* ---------- Training load control ---------- */
   /* step: max load increase week to week · acwrMax: acute (this week) / chronic (previous 4 weeks)
      share*: max part of running time spent in quality reps · taperMax: race week vs last full week */
-  var LOAD = { step: 0.10, acwrMax: 1.3, shareGeneral: 0.25, shareSpecific: 0.30, taperMax: 0.8 };
+  // shareRacePace: a week with a race-pace session (W-2, W-1) may hold more quality, so the race-pace
+  // session and the last tempos keep their size.
+  var LOAD = { step: 0.10, acwrMax: 1.3, shareGeneral: 0.25, shareSpecific: 0.30, shareRacePace: 0.40, taperMax: 0.8 };
   function isFull(w) { return w.firstDay === w.start; }
   function workMin(s) { return (s.type === 'T' || s.type === 'X' || s.type === 'RP') ? s.reps * s.repSec / 60 : 0; }
-  function shareLimit(w) { return w.phase === 'general' ? LOAD.shareGeneral : LOAD.shareSpecific; }
+  function shareLimit(w) {
+    if (w.sessions.some(function (s) { return s.type === 'RP'; })) return LOAD.shareRacePace;
+    return w.phase === 'general' ? LOAD.shareGeneral : LOAD.shareSpecific;
+  }
   function recalc(w) {
     w.total = w.sessions.reduce(function (a, s) { return a + totalMin(s); }, 0);
     w.load = w.sessions.reduce(function (a, s) { return a + s.load; }, 0);
@@ -977,7 +1012,7 @@ var Plan = (function () {
 
   return {
     MODEL: MODEL, LONG: LONG, MIN_WEEKS: MIN_WEEKS, longPlan: longPlan, totalMin: totalMin, sessionKm: sessionKm,
-    TCAT: TCAT, TREPS: TREPS, TAPER_WEEKS: TAPER_WEEKS, phaseWeeks: phaseWeeks, weekCats: weekCats, tempoDays: tempoDays,
+    TCAT: TCAT, TSTART: TSTART, TPEAK: TPEAK, VS_MAX: VS_MAX, TAPER_WEEKS: TAPER_WEEKS, phaseWeeks: phaseWeeks, weekCats: weekCats, tempoDays: tempoDays,
     FORMATS: FORMATS, TEMPLATES: TEMPLATES, effortFor: effortFor, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
     templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues, weekAfter: weekAfter, weekPreview: weekPreview,
     isHilly: isHilly, hillFormat: hillFormat, HILLY_PER_KM: HILLY_PER_KM,
