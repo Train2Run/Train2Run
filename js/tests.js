@@ -648,8 +648,8 @@
     for (var k = n - 1; k >= 0; k--) out.push(lp.byK[k].dur);
     return { lp: lp, d: out };
   }
-  ok(Plan.MIN_WEEKS['5k'] === 6 && Plan.MIN_WEEKS['10k'] === 8 && Plan.MIN_WEEKS.half === 10 && Plan.MIN_WEEKS.marathon === 12,
-    'Shortest preparation: 5k 6, 10k 8, half 10, marathon 12 weeks');
+  ok(Plan.MIN_WEEKS['5k'] === 6 && Plan.MIN_WEEKS['10k'] === 6 && Plan.MIN_WEEKS.half === 10 && Plan.MIN_WEEKS.marathon === 12,
+    'Shortest preparation: 5k 6, 10k 6, half 10, marathon 12 weeks');
   var LR_REF = [
     ['10k', 8, '', 0, '60 65 75 60 90 70 60 0'],
     ['5k', 16, '', 0, '60 65 70 60 75 75 75 60 75 75 75 60 75 60 60 0'],

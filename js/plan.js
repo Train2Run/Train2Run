@@ -87,7 +87,7 @@ var Plan = (function () {
     start: 60, startBeginner: 45, step: 0.10, accStep: 0.20, accMin: 10, accFrom: 50, assim: 0.7, taper: 0.75,
     walkMin: 10, walkMax: 45, walkEffort: 2 };
   /** Shortest preparation (weeks) by distance: the plan is not built below it (app.js › validate). */
-  var MIN_WEEKS = { '5k': 6, '10k': 8, half: 10, marathon: 12 };
+  var MIN_WEEKS = { '5k': 6, '10k': 6, half: 10, marathon: 12 };
   function floor5(x) { return Math.floor(x / 5 + 1e-9) * 5; }
   /** Absorption week: the week before the peak, then every 4 weeks back, never before the 3rd week. */
   function isAssim(k, s, pk) { return k > pk && (k - pk - 1) % 4 === 0 && s >= 3; }
