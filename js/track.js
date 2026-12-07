@@ -19,8 +19,8 @@ var Track = (function () {
 
   function entry(fb, s) { return (fb && fb[sid(s)]) || null; }
   function isDone(fb, s) { var f = entry(fb, s); return !!(f && f.done); }
-  /** Real duration in minutes: typed value, else the planned one. */
-  function realDur(fb, s) { var f = entry(fb, s), d = f && parseFloat(f.dur); return d > 0 ? d : s.dur; }
+  /** Real duration in minutes: typed value, else the planned one (with the walk of an absorption week). */
+  function realDur(fb, s) { var f = entry(fb, s), d = f && parseFloat(f.dur); return d > 0 ? d : s.dur + (s.walk || 0); }
   /** Actual load = real duration × RPE, or null when not done or not rated. */
   function actualLoad(fb, s) {
     var f = entry(fb, s), r = f && parseInt(f.rpe, 10);

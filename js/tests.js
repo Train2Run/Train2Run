@@ -17,7 +17,8 @@
       targetSec: o.targetSec || 45 * 60, runs: o.runs || 4, option: o.option || 'A', ppg: o.ppg || 0,
       maxWeekly: o.maxWeekly || 10000, avail: o.avail || [true, true, true, true, true, true, true],
       vdot: o.vdot || vdotOf('10k', '45:00'), ppgDouble: !!o.ppgDouble, doubles: o.doubles || 0, rotation: o.rotation || 0,
-      levelUps: o.levelUps || [], retests: o.retests || [], adjust: o.adjust || [], dplus: o.dplus || ''
+      levelUps: o.levelUps || [], retests: o.retests || [], adjust: o.adjust || [], dplus: o.dplus || '',
+      level: o.level || 'intermediate', longRun: o.longRun || null
     };
     var plan = Plan.build(inp);
     plan.inp = inp;
@@ -173,7 +174,7 @@
   var ph = rpCheck('half', [[3, 4000, 120], [3, 3000, 90]]);
   var L2 = weekK(ph, 2).sessions.filter(function (s) { return s.type === 'L'; })[0];
   var L1 = weekK(ph, 1).sessions.filter(function (s) { return s.type === 'L'; })[0];
-  ok(L1 && L2 && Math.abs(L1.dur - L2.dur * 2 / 3) <= 5, 'Half: W-1 long run ≈ two-thirds of W-2', L1.dur + ' vs ' + L2.dur);
+  ok(L1 && L2 && L1.dur === Math.max(60, Math.round(L2.dur * 0.75 / 5) * 5), 'Half: W-1 long run = 75 % of W-2 (taper), rounded to 5′', L1.dur + ' vs ' + L2.dur);
   ok(weekK(ph, 1).sessions.every(function (s) { return s.type !== 'T' || Plan.daysBetween(Plan.toDate(s.date), D) > 10 || s.thresholdMin <= 20; }),
     'Half: from D-10, threshold sessions ≤ 20 min of reps');
   var p4 = rpCheck('10k', [[3, 3000, 120], [8, 1000, 90]], 4);
@@ -274,8 +275,9 @@
     sweepBad.length ? sweepBad.slice(0, 3).join(' | ') : 'biggest weekly rise +' + Math.round(worstStep * 100) + ' %, ' + adaptedPlans + ' plans with lightened sessions');
   ok(!otherBad.length, '… and lightening never breaks another rule (long run, max time, threshold volume…)', otherBad.slice(0, 3).join(' | '));
   var p6 = mk({ runs: 6, option: 'A' });
-  var full6 = p6.weeks.filter(function (w) { return w.phase !== 'race' && w.firstDay === w.start; });
-  ok(full6.every(function (w, i) { return !i || w.load <= full6[i - 1].load * 1.1 + 0.5; }), '6A, 16 weeks: no week more than +10 % on the one before',
+  // Absorption weeks are lighter on purpose: the week after is compared with the week before them.
+  var full6 = p6.weeks.filter(function (w) { return w.phase !== 'race' && w.firstDay === w.start && !w.assim; });
+  ok(full6.every(function (w, i) { return !i || w.load <= full6[i - 1].load * 1.1 + 0.5; }), '6A, 16 weeks: no week more than +10 % on the one before (absorption weeks set aside)',
     full6.map(function (w) { return w.load; }).join(' → '));
   ok(p6.weeks.every(function (w) { return w.phase === 'race' || w.workMin / w.runMin <= (w.phase === 'specific' ? 0.30 : 0.25) + 1e-9; }),
     '6A: quality ≤ 25 % of running time (30 % in the specific phase)',
@@ -491,12 +493,12 @@
           var want = s.type === 'E' ? (s.dur <= 40 ? 2 : 3) : s.type === 'L' ? (s.dur > 75 ? 5 : 4) :
             s.type === 'T' ? 6 : s.type === 'X' ? (s.reps >= 20 ? 8 : 7) : s.type === 'RP' ? (r[0] === '5k' ? 8 : 7) : s.effort;
           effSeen[s.type + s.effort] = 1;
-          if (s.effort !== want || s.load !== Math.round(s.dur * s.effort)) effBad.push(r[0] + ' ' + s.date + ' ' + s.type + ' ' + s.dur + '′ → ' + s.effort);
+          if (s.effort !== want || s.load !== Math.round(s.dur * s.effort + (s.walk || 0) * 2)) effBad.push(r[0] + ' ' + s.date + ' ' + s.type + ' ' + s.dur + '′ → ' + s.effort);
         });
       });
     });
   });
-  ok(!effBad.length, 'Every session of 16 plans has the right target effort and load = minutes × effort',
+  ok(!effBad.length, 'Every session of 16 plans has the right target effort and load = minutes × effort (+ walk × 2 in absorption weeks)',
     effBad[0] || Object.keys(effSeen).sort().join(' '));
   ok(effSeen.E2 && effSeen.E3 && effSeen.L4 && effSeen.L5 && effSeen.T6 && effSeen.X7 && effSeen.X8 && effSeen.RP7 && effSeen.RP8,
     'All effort levels appear across the plans (E 2/3, L 4/5, T 6, X 7/8)', Object.keys(effSeen).sort().join(' '));
@@ -600,7 +602,8 @@
         if (!!xf !== !!xh) { hBad.push(key + ' ' + rk + ' W' + w.index + ': X missing'); return; }
         if (!xf) return;
         if (xf.repSec !== 60 || xh.repSec !== 120 || xh.rec !== 120) hBad.push(key + ' ' + rk + ' W' + w.index + ': ' + xf.reps + '×' + xf.repSec + ' / ' + xh.reps + '×' + xh.repSec);
-        if (Math.abs(xh.reps * xh.repSec - xf.reps * xf.repSec) > 120) hBad.push(key + ' ' + rk + ' W' + w.index + ': uphill time ' + xf.reps * xf.repSec / 60 + '′ vs ' + xh.reps * xh.repSec / 60 + '′');
+        // Same time uphill, unless the load control lightened one of them (its steps differ: 20→15 vs 10→8 × 2′)
+        if (!xf.adapted && !xh.adapted && Math.abs(xh.reps * xh.repSec - xf.reps * xf.repSec) > 120) hBad.push(key + ' ' + rk + ' W' + w.index + ': uphill time ' + xf.reps * xf.repSec / 60 + '′ vs ' + xh.reps * xh.repSec / 60 + '′');
         if (xh.reps * xh.repSec >= 1200 && xh.effort !== 8) hBad.push('effort');
       });
       var is = Plan.check(hill, hill.inp);
@@ -637,6 +640,107 @@
   ok(Outfit.availableFrom('2026-12-20') === '2026-12-14', 'A session on 20 Dec gets its forecast from 14 Dec (7-day forecast)', Outfit.availableFrom('2026-12-20'));
   var mv = { date: '2026-12-19', home: '2026-12-20', type: 'L' };
   ok(Track.sid(mv) === '2026-12-20|L', 'A moved session keeps its id (its feedback and adjustments follow it)', Track.sid(mv));
+
+  /* ---------- I. Long runs (PRD › Long runs) ---------- */
+  section('I. Long runs');
+  function seqOf(n, rk, level, recent) {
+    var lp = Plan.longPlan(n, rk, level || 'intermediate', recent || 0), out = [];
+    for (var k = n - 1; k >= 0; k--) out.push(lp.byK[k].dur);
+    return { lp: lp, d: out };
+  }
+  ok(Plan.MIN_WEEKS['5k'] === 6 && Plan.MIN_WEEKS['10k'] === 8 && Plan.MIN_WEEKS.half === 10 && Plan.MIN_WEEKS.marathon === 12,
+    'Shortest preparation: 5k 6, 10k 8, half 10, marathon 12 weeks');
+  var LR_REF = [
+    ['10k', 8, '', 0, '60 65 75 60 90 70 60 0'],
+    ['5k', 16, '', 0, '60 65 70 60 75 75 75 60 75 75 75 60 75 60 60 0'],
+    ['half', 16, '', 0, '60 65 70 60 75 80 85 60 90 95 100 70 120 90 70 0'],
+    ['marathon', 16, '', 0, '60 65 60 75 90 105 75 125 150 180 125 210 160 120 90 0'],
+    ['marathon', 24, '', 0, '60 65 60 70 75 80 60 85 90 95 65 100 110 120 85 130 155 185 130 210 160 120 90 0'],
+    ['half', 16, 'beginner', 0, '45 50 55 45 60 65 70 50 75 90 105 75 120 90 70 0'],
+    ['marathon', 16, '', 120, '120 130 90 140 150 165 115 180 195 210 145 210 160 120 90 0']
+  ];
+  LR_REF.forEach(function (r) {
+    var got = seqOf(r[1], r[0], r[2], r[3]).d.join(' ');
+    ok(got === r[4], r[0] + ', ' + r[1] + ' weeks' + (r[2] ? ', ' + r[2] : '') + (r[3] ? ', recent long run ' + r[3] + '′' : '') + ': long runs as in the PRD table', got);
+  });
+  var m12 = seqOf(12, 'marathon').lp;
+  ok(m12.peak === 130 && m12.peak < m12.cap, 'Marathon in 12 weeks from 60′: peak 130′ (below 210′, the plan says so)', String(m12.peak));
+  // Rises, peaks, absorption walks and taper on every distance, 6–24 weeks, 3 levels / recent long runs
+  var lrBad = [], lrN = 0;
+  ['5k', '10k', 'half', 'marathon'].forEach(function (rk) {
+    [6, 8, 10, 12, 16, 20, 24].forEach(function (n) {
+      [['intermediate', 0], ['beginner', 0], ['intermediate', 90], ['intermediate', 150]].forEach(function (lv) {
+        var lp = Plan.longPlan(n, rk, lv[0], lv[1]), L = Plan.LONG, pk = lp.peakK, tag = rk + ' ' + n + 'w ' + lv.join('/');
+        lrN++;
+        var d = []; for (var k = n - 1; k >= 0; k--) d.push(lp.byK[k]);
+        d.forEach(function (x, j) {
+          var k = n - 1 - j, prev = d.slice(Math.max(0, j - 4), j).map(function (y) { return y.dur; }).filter(Boolean);
+          var m30 = prev.length ? Math.max.apply(null, prev) : 0;
+          if (k === 0 && x.dur) lrBad.push(tag + ': long run in race week');
+          if (x.dur > lp.cap) lrBad.push(tag + ': over the cap');
+          if (!m30 || x.dur <= m30 || k < pk) return;
+          var rise = x.dur - m30;
+          var normal = Math.max(5, Math.floor(m30 * L.step / 5 + 1e-9) * 5), fast = Math.max(L.accMin, Math.floor(m30 * L.accStep / 5 + 1e-9) * 5);
+          if (!x.fast && rise > normal) lrBad.push(tag + ' W' + (j + 1) + ': +' + rise + '′ on ' + m30 + '′ (> 10 %)');
+          if (x.fast && (rise > fast || m30 < L.accFrom)) lrBad.push(tag + ' W' + (j + 1) + ': fast +' + rise + '′ on ' + m30 + '′');
+        });
+        d.forEach(function (x, j) {
+          var k = n - 1 - j;
+          if (x.assim) {
+            if (k <= pk || j < 2) lrBad.push(tag + ': absorption week at k=' + k);
+            var want = Math.min(L.walkMax, Math.max(L.walkMin, Math.round((d[j - 1].dur - x.dur) / 5) * 5));
+            if (x.walk !== want) lrBad.push(tag + ' W' + (j + 1) + ': walk ' + x.walk + ' ≠ ' + want);
+          } else if (x.walk) lrBad.push(tag + ': walk outside an absorption week');
+          if (k > 0 && k < pk && j > 0 && x.dur !== Math.max(Math.min(lv[0] === 'beginner' ? 45 : 60, lp.start), Math.round(d[j - 1].dur * L.taper / 5) * 5)) lrBad.push(tag + ': taper W' + (j + 1));
+        });
+        // The faster rise only when the peak can't be reached otherwise
+        if (lp.nAcc && Plan.longPlan(n, rk, lv[0], lv[1]).peak === lp.cap) {
+          var slow = (function () { var g = Plan.LONG.accStep; Plan.LONG.accStep = 0; Plan.LONG.accMin = 0; var r2 = Plan.longPlan(n, rk, lv[0], lv[1]); Plan.LONG.accStep = g; Plan.LONG.accMin = 10; return r2; })();
+          if (slow.peak >= lp.cap) lrBad.push(tag + ': faster rise not needed');
+        }
+      });
+    });
+  });
+  ok(!lrBad.length, lrN + ' long-run plans: rises ≤ 10 % (faster ≤ max(10′, 20 %) only from 50′), peak ≤ cap, absorption walk 10–45′, taper 75 %, no long run in race week',
+    lrBad.slice(0, 3).join(' | '));
+  var lpH = Plan.longPlan(16, 'half', 'intermediate', 0), lpM = Plan.longPlan(16, 'marathon', 'intermediate', 0);
+  ok(lpH.byK[3].dur === 120 && lpM.byK[4].dur === 210, 'Peak long run at J-21 (half 120′) and J-28 (marathon 210′)', lpH.byK[3].dur + ' / ' + lpM.byK[4].dur);
+  // Built plans: same long runs, absorption weeks out of the load steps, walk in the time and load
+  var bH = mk({ runs: 4, raceKey: 'half', weeks: 16, targetSec: 6000 });
+  var bL = bH.weeks.map(function (w) { var l = w.sessions.filter(function (s) { return s.type === 'L'; })[0]; return l ? l.dur : 0; }).join(' ');
+  ok(bL === seqOf(16, 'half').d.join(' '), 'Half, 4 runs, 16 weeks: the built plan keeps every long run', bL);
+  var aw2 = bH.weeks.filter(function (w) { return w.assim; }), al = aw2.map(function (w) { return w.sessions.filter(function (s) { return s.type === 'L'; })[0]; });
+  ok(aw2.length === 3 && al.every(function (s) { return s.assim && s.walk >= 10 && s.load === Math.round(s.dur * s.effort + s.walk * 2); }) &&
+    aw2.every(function (w) { return w.total === w.sessions.reduce(function (a, s) { return a + s.dur + (s.walk || 0); }, 0); }),
+    '… 3 absorption weeks: long run + walk, the walk counts in the week time and load (effort 2)', al.map(function (s) { return s.dur + '+' + s.walk; }).join(', '));
+  ok(!Plan.check(bH, bH.inp).length && bH.long && bH.long.peak === 120 && bH.long.nAcc === 1,
+    '… passes every check, peak 120′, faster rise noted', codes(Plan.check(bH, bH.inp)) + ' ' + JSON.stringify(bH.long));
+  var bM = mk({ runs: 5, raceKey: 'marathon', weeks: 16, targetSec: 210 * 60 });
+  var mPeak = weekK(bM, 4).sessions.filter(function (s) { return s.type === 'L'; })[0];
+  ok(mPeak && mPeak.dur === 210 && !Plan.check(bM, bM.inp).length, 'Marathon, 5 runs, 16 weeks: 210′ at J-28 and every check passes', (mPeak && mPeak.dur) + ' ' + codes(Plan.check(bM, bM.inp)));
+  var tightW = mk({ runs: 4, raceKey: 'marathon', weeks: 16, targetSec: 210 * 60 });
+  var wk11 = tightW.weeks.filter(function (w) { return w.assim; }).pop();
+  var tW = mk({ runs: 4, raceKey: 'marathon', weeks: 16, targetSec: 210 * 60, maxWeekly: wk11.total - 20 });
+  var l11 = tW.weeks[wk11.index - 1].sessions.filter(function (s) { return s.type === 'L'; })[0];
+  ok(l11.walk === wk11.sessions.filter(function (s) { return s.type === 'L'; })[0].walk - 20 && l11.dur === wk11.sessions.filter(function (s) { return s.type === 'L'; })[0].dur,
+    'Max weekly time: the absorption walk is shortened first (never below 10′), the run stays', l11.dur + '+' + l11.walk);
+
+  // Target weekly distance: easy and long runs at the middle of the easy range, reps at their pace, the rest easy
+  var pK = mk({ runs: 5, raceKey: '10k', weeks: 12 }), kmBad = [];
+  pK.weeks.forEach(function (w) {
+    var sum = 0;
+    w.sessions.forEach(function (s) {
+      var km = Plan.sessionKm(s, pK.paces, '10k'), easy = (pK.paces.easyFast + pK.paces.easySlow) / 2;
+      if ((s.type === 'E' || s.type === 'L') && Math.abs(km - s.dur * 60 / easy) > 0.01) kmBad.push('W' + w.index + ' ' + s.type);
+      if (s.type === 'T' && Math.abs(km - (s.reps * s.repSec / s.pace.mid + (s.dur * 60 - s.reps * s.repSec) / easy)) > 0.01) kmBad.push('W' + w.index + ' T');
+      if (s.type === 'PPG' && km) kmBad.push('PPG');
+      if (s.type === 'RACE' && km !== 10) kmBad.push('race');
+      sum += km;
+    });
+    if (Math.abs(w.km - Math.round(sum * 10) / 10) > 0.05) kmBad.push('W' + w.index + ' total ' + w.km + ' vs ' + sum.toFixed(1));
+  });
+  ok(!kmBad.length && pK.weeks.every(function (w) { return w.km > 0; }), 'Target weekly distance: easy/long runs at mid easy pace, reps at their pace, warm-up and recoveries easy, race = its distance, PPG 0',
+    kmBad.slice(0, 3).join(' | ') || pK.weeks.map(function (w) { return w.km; }).join(' · ') + ' km');
 
   /* ---------- i18n ---------- */
   section('Languages');

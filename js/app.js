@@ -8,7 +8,8 @@
     race: { name: '', date: '', distance: '10k', th: '', tm: '', ts: '', dplus: '', startDate: '', weeks: '', prepMode: '' },
     profile: { height: '', weight: '', age: '', vo2: '', t5k: '', t10k: '', thalf: '', tmarathon: '',
       d5k: '', d10k: '', dhalf: '', dmarathon: '',
-      halfCooper: '', cooper: '', hrMax: '', hrLT1: '', hrLT2: '', level: 'intermediate' },
+      halfCooper: '', cooper: '', hrMax: '', hrLT1: '', hrLT2: '', level: 'intermediate',
+      lrH: '', lrM: '' }, // longest run of the last 4 weeks (optional): sets the first long run
     prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [false, false, false, false, false, false, false], ppgMode: '', doubles: 0, rotation: 0 },
     plan: null, planKey: null, tab: 'plan', errors: [],
     feedback: {},      // F13: RPE feedback of the current plan, by Track.sid
@@ -151,6 +152,11 @@
     var v = (parseFloat(state.prefs.maxH) || 0) * 60 + (parseFloat(state.prefs.maxM) || 0);
     return v > 0 ? v : null;
   }
+  /** Longest run of the last 4 weeks typed by the runner (minutes), or null. */
+  function recentLong() {
+    var v = (parseFloat(state.profile.lrH) || 0) * 60 + (parseFloat(state.profile.lrM) || 0);
+    return v > 0 ? v : null;
+  }
   /** How many PPG sessions don't fit on free training days (0 if all fit). */
   function ppgShortage() {
     var free = state.prefs.days.filter(Boolean).length - state.prefs.runs;
@@ -190,6 +196,10 @@
     $('#optionField').style.display = state.prefs.runs >= 6 ? '' : 'none';
     $('#hillyHint').textContent = Plan.isHilly(state.race.dplus, state.race.distance) ? t('hillyHint') : ''; // F22
     $('#doublesField').style.display = state.profile.level === 'advanced' ? '' : 'none';
+    // Recent long run left empty: the default first long run of the level, in light grey
+    var lrDef = state.profile.level === 'beginner' ? Plan.LONG.startBeginner : Plan.LONG.start;
+    $('#lrH').placeholder = Math.floor(lrDef / 60);
+    $('#lrM').placeholder = Calc.pad(lrDef % 60);
     renderPPGNote();
     renderPrep();
     renderRaces();
@@ -307,7 +317,7 @@
 
   /* ---------- Creating a plan on a phone: one step per screen ---------- */
   var wizStep = 1;
-  var STEP_ERR = { errRaceDate: 1, errTarget: 1, errPrep: 1, errStartAfterRace: 1, errResult: 2, errUnrealistic: 2, errDays: 3 };
+  var STEP_ERR = { errRaceDate: 1, errTarget: 1, errPrep: 1, errStartAfterRace: 1, errMinWeeks: 1, errMinWeeks5k: 1, errResult: 2, errUnrealistic: 2, errDays: 3 };
   var narrow = window.matchMedia ? window.matchMedia('(max-width: 960px)') : { matches: false };
   function wizardOn() { return !state.plan && narrow.matches; }
   function renderWizard() {
@@ -445,10 +455,19 @@
     if (bad) errs.push(['errUnrealistic', { t: Calc.fmtTime(targetSec()), p: Calc.fmtTime(bad) }]);
     if (!info) { if (state.race.prepMode) errs.push(['errPrep']); } // default start: the missing race date is enough
     else if (info.error) errs.push(['errStartAfterRace']);
+    else if (info.weeks < (Plan.MIN_WEEKS[state.race.distance] || 0)) errs.push(minWeeksErr(info.weeks));
     if (!best()) errs.push(['errResult']);
     var nd = state.prefs.days.filter(Boolean).length;
     if (nd < state.prefs.runs) errs.push(['errDays', { n: state.prefs.runs }]);
     return errs;
+  }
+  /** Preparation shorter than the minimum for the distance: the longest distance that fits, if any. */
+  function minWeeksErr(n) {
+    var d = state.race.distance, fit = ['marathon', 'half', '10k', '5k'].filter(function (k) { return Plan.MIN_WEEKS[k] <= n; })[0];
+    var p = { dist: t('d' + d).toLowerCase(), min: Plan.MIN_WEEKS[d], n: n };
+    if (!fit) return ['errMinWeeks5k', p];
+    p.alt = t('d' + fit).toLowerCase();
+    return ['errMinWeeks', p];
   }
   function build() {
     state.errors = validate();
@@ -544,6 +563,7 @@
       avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double',
       doubles: state.profile.level === 'advanced' ? +state.prefs.doubles || 0 : 0,
       rotation: +state.prefs.rotation || 0,
+      level: state.profile.level, longRun: recentLong(), // long runs: first one and progression (PRD › Long runs)
       dplus: state.race.dplus,
       // F20 "one more run" and rotation changes: the weeks before `from` keep the week setup they had
       levelUps: state.journal.levelUps.concat(state.journal.rotChanges).map(function (u) {
@@ -811,7 +831,7 @@
   function sessName(s) {
     var n = t('n_' + s.type), half = s.pm ? ' (' + t('pm') + ')' : s.am ? ' (' + t('am') + ')' : '';
     switch (s.type) {
-      case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′';
+      case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′' + (s.walk ? ' + ' + t('walkPlus', { w: s.walk }) : '');
       case 'T': return n + half + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
       case 'X': return n + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
       case 'RP': return t('n_X') + ' ' + s.reps + ' × ' + fmtDist(s.repDist); // race pace = the X-session close to the race
@@ -826,7 +846,7 @@
   function sessShort(s) {
     var n = t('s_' + s.type), x = function (a, b) { return a + '×' + b; };
     switch (s.type) {
-      case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′';
+      case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′' + (s.walk ? ' + ' + s.walk + '′ ' + t('walkShort') : '');
       case 'T': return n + (s.pm ? ' ☾' : s.am ? ' ☀' : '') + ' ' + x(s.reps, fmtLen(s.repSec));
       case 'X': return n + ' ' + x(s.reps, fmtLen(s.repSec));
       case 'RP': return t('s_X') + ' ' + x(s.reps, fmtDist(s.repDist).replace(' ', ''));
@@ -992,7 +1012,7 @@
       '<label class="fb-f"><span>' + esc(t('fbRpe')) + '</span><select data-fb="rpe">' + opts + '</select></label>' +
       '<span class="muted small">' + esc(t('fbPlanned', { e: s.effort })) + '</span>' +
       '<label class="fb-f"><span>' + esc(t('fbDur')) + '</span><input type="number" min="0" class="w-s" data-fb="dur" value="' + esc(f.dur || '') +
-      '" placeholder="' + Math.round(s.dur) + '"></label></div>' +
+      '" placeholder="' + Math.round(Plan.totalMin(s)) + '"></label></div>' +
       '<input type="text" class="fb-note" data-fb="note" value="' + esc(f.note || '') + '" placeholder="' + esc(t('fbNote')) + '">' +
       '<div class="fb-load">' + esc(a !== null ? t('fbLoad', { n: num(a) }) : t('fbNoLoad')) + '</div></div>';
   }
@@ -1023,7 +1043,7 @@
     if (!s) return;
     var m = showModal('<div class="modal-head"><h3 id="modalTitle"><span class="tag tag-' + calType(s) + '">' + esc(sessName(s)) + '</span></h3>' +
       '<button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>' +
-      '<p class="muted">' + esc(longDay(s.date)) + ' · ' + esc(Calc.fmtMinutes(s.dur)) + '</p>' +
+      '<p class="muted">' + esc(longDay(s.date)) + ' · ' + esc(Calc.fmtMinutes(Plan.totalMin(s))) + '</p>' +
       '<div class="detail in-modal">' + detailHtml(s) + '</div>');
     m.setAttribute('data-sid', id);
     m.querySelector('.modal').classList.add('wide');
@@ -1432,18 +1452,23 @@
       h += '<div class="' + cls + '"><span class="cal-n">' + d.getDate() + '</span>';
       (byDate[ds] || []).forEach(function (s) {
         var done = Track.isDone(state.feedback, s);
-        h += '<button type="button" class="chip tag-' + calType(s) + (done ? ' done' : '') + '" data-open="' + esc(Track.sid(s)) + '" title="' + esc(sessName(s) + ' · ' + Calc.fmtMinutes(s.dur)) + '">' +
+        h += '<button type="button" class="chip tag-' + calType(s) + (done ? ' done' : '') + '" data-open="' + esc(Track.sid(s)) + '" title="' + esc(sessName(s) + ' · ' + Calc.fmtMinutes(Plan.totalMin(s))) + '">' +
           (done ? '✓ ' : '') + '<span class="full">' + esc(sessName(s)) + '</span><span class="short">' + esc(sessShort(s)) + '</span></button>';
       });
       h += '</div>';
     }
     return h + calWeekCell(byStart[Plan.iso(Plan.addDays(end, -6))]) + '</div>';
   }
-  /** Right of each calendar row: the week's training time and load (empty outside the plan). */
+  /** Target weekly distance, "52 km" (older plans without it: ''). */
+  function fmtKm(w) { return typeof w.km === 'number' ? num(w.km) + ' km' : ''; }
+  /** Right of each calendar row: the week's training time, target distance and load (empty outside the plan). */
   function calWeekCell(w) {
     if (!w) return '<div class="cal-tot cal-tot-day"></div>';
-    return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + ' · ' + Calc.fmtMinutes(w.total) + ' · ' + t('load', { n: num(w.load) })) + '">' +
-      '<b><span class="full">' + esc(Calc.fmtMinutes(w.total)) + '</span><span class="short">' + esc(Calc.fmtMinutes(w.total).replace(/\s+/g, '')) + '</span></b><span class="cal-load"><span class="cal-lw">' + esc(t('calLoad')) + ' </span>' + esc(num(w.load)) + '</span></div>';
+    var km = fmtKm(w);
+    return '<div class="cal-tot cal-tot-day" title="' + esc(t('week', { n: w.index }) + ' · ' + Calc.fmtMinutes(w.total) + (km ? ' · ' + t('kmTarget', { d: km }) : '') + ' · ' + t('load', { n: num(w.load) })) + '">' +
+      '<b><span class="full">' + esc(Calc.fmtMinutes(w.total)) + '</span><span class="short">' + esc(Calc.fmtMinutes(w.total).replace(/\s+/g, '')) + '</span></b>' +
+      (km ? '<span class="cal-km">' + esc(km) + '</span>' : '') +
+      '<span class="cal-load"><span class="cal-lw">' + esc(t('calLoad')) + ' </span>' + esc(num(w.load)) + '</span></div>';
   }
 
   /* ---------- F15: tracking (planned vs actual load) ---------- */
@@ -1611,6 +1636,12 @@
     if (issues.length) warns.push(t('qualityWarn', { list: issues.map(function (i) { return t('q_' + i.code, { n: i.week }); }).join(', ') }));
     warns.forEach(function (w) { h += '<div class="box warn">' + esc(w) + '</div>'; });
     if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) h += '<div class="box ok">' + esc(t('hillyPlan')) + '</div>';
+    // Long runs: peak below the advised one for the distance, or faster rises to reach it (PRD › Long runs)
+    var lg = plan.long, dn = t('d' + plan.raceKey).toLowerCase();
+    if (lg && lg.limit === 'time') h += '<div class="box info">' + esc(t('longPeakTime', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.planned), m: Calc.fmtMinutes(maxWeekly() || 0) })) + '</div>';
+    else if (lg && lg.limit === 'load') h += '<div class="box info">' + esc(t('longPeakLoad', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.planned) })) + '</div>';
+    else if (lg && lg.peak < lg.cap) h += '<div class="box info">' + esc(t('longPeakLow', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.cap), dist: dn })) + '</div>';
+    if (lg && lg.nAcc) h += '<div class="box info">' + esc(t(lg.nAcc === 1 ? 'longFastOne' : 'longFast', { k: lg.nAcc, c: Calc.fmtMinutes(Math.min(lg.peak, lg.cap)) })) + '</div>';
     return h + weekLineHtml(plan) + loadHtml(plan); // two lines of the same look, one after the other
   }
   /** List view: the weeks. */
@@ -1719,7 +1750,7 @@
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
-      '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
+      '<span class="stats">' + esc(Calc.fmtMinutes(w.total)) + (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
     var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
     for (var o = 0; o < 7; o++) {
       var d = Plan.addDays(start, o);
@@ -1737,8 +1768,9 @@
           (done ? '✓ ' : '') + esc(t('n_' + s.type)) + '</span></span><span class="what">' + esc(shortText(s)) +
           (s.adapted ? ' <span class="adapted" title="' + esc(t('adaptedNote')) + '">↓ ' + esc(t('adaptedShort')) + '</span>' : '') +
           (s.adjusted ? ' <span class="adapted adj" title="' + esc(t('adjustedNote')) + '">✎ ' + esc(t('adjustedShort')) + '</span>' : '') +
+          (s.assim ? ' <span class="adapted assim" title="' + esc(t('assimNote')) + '">' + esc(t('assimBadge')) + '</span>' : '') +
           '</span><span class="dur">' +
-          esc(Calc.fmtMinutes(s.dur)) + '</span></summary><div class="detail">' + detailHtml(s) + '</div></details>';
+          esc(Calc.fmtMinutes(Plan.totalMin(s))) + '</span></summary><div class="detail">' + detailHtml(s) + '</div></details>';
       });
     }
     return h + '</details>';
@@ -1746,7 +1778,7 @@
 
   function shortText(s) {
     switch (s.type) {
-      case 'E': case 'L': return P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
+      case 'E': case 'L': return P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km' + (s.walk ? ' · ' + t('walkPlus', { w: s.walk }) : '');
       case 'T': return (s.pm ? t('pm') + ' · ' : s.am ? t('am') + ' · ' : '') + s.reps + ' × ' + fmtLen(s.repSec) + ' · ' + P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
       case 'X': return t('mainX', { reps: s.reps, len: fmtLen(s.repSec) });
       case 'RP': return s.reps + ' × ' + fmtDist(s.repDist) + ' · ' + t('rpPace', { p: P(s.pace.mid) });
@@ -1770,9 +1802,17 @@
     switch (s.type) {
       case 'E':
       case 'L':
+        // Absorption week: part of the walk first, the rest after the run (PRD › Long runs).
+        var w1 = s.walk ? (s.walk < 20 ? 5 : 10) : 0;
+        if (s.walk) rows.push(['f_warmup', t('walkWarm', { m: w1 })]);
         rows.push(['f_main', t(s.type === 'E' ? 'mainE' : 'mainL', { d: dur })]);
         rows.push(['f_pace', t('paceEasy', { a: P(s.pace.fast), b: P(s.pace.slow) })]);
         rows.push(['f_hr', hrRange('easy')]);
+        if (s.walk) {
+          rows.push(['f_cd', t('walkCool', { m: s.walk - w1 })]);
+          rows.push(['f_note', t('assimNote')]);
+        }
+        if (s.fast) rows.push(['f_note', t('longFastNote')]);
         break;
       case 'T':
         rows.push(['f_warmup', t('warmupText')]);
@@ -1812,7 +1852,7 @@
     }
     if (s.adapted) rows.push(['f_note', t('adaptedNote')]);
     if (s.adjusted) rows.push(['f_note', t(s.slowEnd ? 'adjustedSlow' : 'adjustedNote')]);
-    rows.push(['f_dur', dur]);
+    rows.push(['f_dur', s.walk ? t('durWalk', { t: Calc.fmtMinutes(Plan.totalMin(s)), w: s.walk }) : dur]);
     rows.push(['f_effort', s.effort + '/10 — ' + t(s.type === 'L' ? 'effL' + Math.min(5, Math.max(4, s.effort)) : 'eff' + Math.min(10, Math.max(2, s.effort)))]);
     rows.push(['f_load', num(s.load)]);
     return rows;
@@ -1961,7 +2001,7 @@
       w.sessions.forEach(function (s) {
         var d = Plan.toDate(s.date), done = Track.isDone(state.feedback, s);
         h += '<tr><td class="pd">' + esc(t('wd' + Plan.weekday(d)) + ' ' + d.getDate()) + '</td><td class="pt"><b>' + esc(sessName(s)) + '</b></td><td>' + esc(shortText(s)) +
-          '</td><td class="pn">' + esc(Calc.fmtMinutes(s.dur)) + '</td><td class="pn">' + s.effort + '/10</td><td class="pc">' + (done ? '✓' : '☐') + '</td></tr>';
+          '</td><td class="pn">' + esc(Calc.fmtMinutes(Plan.totalMin(s))) + '</td><td class="pn">' + s.effort + '/10</td><td class="pc">' + (done ? '✓' : '☐') + '</td></tr>';
       });
       h += '</table>';
     });

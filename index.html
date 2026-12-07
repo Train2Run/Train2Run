@@ -88,6 +88,14 @@
             <button type="button" data-value="advanced" data-i18n="advanced"></button>
           </div>
         </div>
+        <!-- Long runs: the longest run of the last 4 weeks sets the first long run (PRD › Long runs) -->
+        <div class="field"><span><span data-i18n="lrLabel"></span> <em class="opt" data-i18n="optional"></em></span>
+          <div class="inline">
+            <input type="number" min="0" max="6" class="w-s" id="lrH" data-bind="profile.lrH" aria-label="hours"><span data-i18n="h"></span>
+            <input type="number" min="0" max="59" step="5" class="w-s" id="lrM" data-bind="profile.lrM" aria-label="minutes"><span data-i18n="min"></span>
+          </div>
+          <small class="hint" data-i18n="lrHint"></small>
+        </div>
         <label class="field"><span><span data-i18n="vo2"></span> <em class="opt" data-i18n="optional"></em></span>
           <input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
         <div class="field"><span class="lbl" data-i18n="resultsTitle"></span>

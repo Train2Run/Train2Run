@@ -86,6 +86,7 @@ input:disabled { background: var(--grey-soft); color: var(--muted); }
 .box.warn { background: var(--orange-soft); border-color: var(--orange-line); color: var(--orange-ink); }
 .box.alert { background: var(--red-soft); border-color: var(--red-line); color: var(--red-ink); }
 .box.ok { background: var(--green-soft); border-color: var(--green-line); color: var(--green-dark); }
+.box.info { background: var(--grey-soft); border-color: var(--line-strong); color: var(--grey); }
 .box ul { margin: 4px 0 0; padding-left: 18px; }
 .footer { color: var(--muted); font-size: 0.72rem; margin: 14px 2px 0; }
 
@@ -281,6 +282,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .cal-tot { background: var(--page); text-align: right; }
 .cal-tot-day { padding: 6px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; font-size: 0.75rem; min-width: 0; overflow-wrap: anywhere; }
 .cal-tot-day b { color: var(--ink); }
+.cal-km { color: var(--ink); white-space: nowrap; }
 .cal-load { color: var(--muted); }
 .chip { display: block; width: 100%; text-align: left; font: inherit; font-size: 0.72rem; font-weight: 700; line-height: 1.25; padding: 3px 5px; border: 0; border-left: 3px solid; border-radius: var(--radius-small); cursor: pointer; overflow-wrap: break-word; }
 .panel.result { container-type: inline-size; }
@@ -329,6 +331,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .box.check .link + .link { margin-left: 12px; }
 .adv-act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; }
 .adapted.adj { background: var(--orange-soft); color: var(--orange-ink); border-color: var(--orange-line); }
+.adapted.assim { background: var(--grey-soft); color: var(--grey); border-color: var(--line-strong); }
 .pill-up { margin-left: 6px; align-self: center; white-space: nowrap; }
 .retest { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--page); }
 .retest .sec { margin-top: 0; }
