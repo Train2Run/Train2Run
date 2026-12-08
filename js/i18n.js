@@ -256,6 +256,9 @@ var I18N = {
     nrService: 'The weather service isn’t answering. Try again in a moment.', nrNotFound: 'City not found: “{c}”. Check the spelling?',
     nrGeo: 'Your location isn’t available (refused or not found). Type a city.', nrRetry: 'Try again',
     nrFeels: 'Feels like {t} °C at {h}', nrWind: 'wind {v} km/h', nrRain: 'rain {v} %',
+    nrFeelsAdj: 'Feels like {t} °C at {h} → Adjusted to {a} °C ({r})', nrWhyCold: 'runs cold',
+    nrWhy_intense: 'intense', nrWhy_long: 'long run', nrWhy_race: 'race',
+    nrHours: 'Hour by hour: tap an hour to start then', nrHourAria: '{h}, feels like {t} °C, {w}',
     nrDress: 'Prepare my outfit with Dress2Run', nrFuel: 'Prepare my fuel with Fuel2Run', nrShort: 'Short session: drinking to thirst is often enough.',
     nrCredit: 'Weather: Open-Meteo.com', nrDetails: 'See the session', nrInPlan: 'See in the plan'
   },
@@ -515,6 +518,9 @@ var I18N = {
     nrService: 'La météo ne répond pas pour le moment. Réessaie dans un instant.', nrNotFound: 'Ville introuvable : « {c} ». Vérifie l’orthographe ?',
     nrGeo: 'Ta position n’est pas disponible (refusée ou introuvable). Tape une ville.', nrRetry: 'Réessayer',
     nrFeels: 'Ressenti {t} °C à {h}', nrWind: 'vent {v} km/h', nrRain: 'pluie {v} %',
+    nrFeelsAdj: 'Ressenti {t} °C à {h} → Ajusté à {a} °C ({r})', nrWhyCold: 'frileux',
+    nrWhy_intense: 'intense', nrWhy_long: 'sortie longue', nrWhy_race: 'compét',
+    nrHours: 'Heure par heure : touche une heure pour partir à ce moment-là', nrHourAria: '{h}, ressenti {t} °C, {w}',
     nrDress: 'Préparer ma tenue avec Dress2Run', nrFuel: 'Préparer mon ravito avec Fuel2Run', nrShort: 'Séance courte : boire à ta soif suffit souvent.',
     nrCredit: 'Météo : Open-Meteo.com', nrDetails: 'Voir la séance', nrInPlan: 'Voir dans le plan'
   }

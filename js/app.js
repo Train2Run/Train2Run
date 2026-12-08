@@ -22,7 +22,8 @@
     journal: { checks: {}, levelUps: [], retests: [], adjust: [], rotChanges: [], moves: {}, times: {} },
     // V4 (next run): usual start time, outfit city (never the device location) and "I feel the cold".
     // Per session, the journal keeps its own time (times, by Track.sid) and its moved day (moves, by Track.sid).
-    next: { time: '07:00', city: null, cold: false }
+    // here: "my location" was the last choice (a flag only), so the card locates again when the browser allows it.
+    next: { time: '07:00', city: null, cold: false, here: false }
   };
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
 
@@ -1315,8 +1316,44 @@
   function place() { return herePos || state.next.city; }
   function placeKey(p) { return p ? p.latitude.toFixed(2) + ',' + p.longitude.toFixed(2) : ''; }
   function placeLabel(p) { return p.isHere ? (p.name ? t('nrHereCity', { c: p.name }) : t('nrHereName')) : p.name; }
-  function outfitHtml(s) {
+  /** Hour by hour on the session's day (6 h–22 h, from now if today), from the forecast already loaded.
+   *  The session's span (start → start + duration) is highlighted; tapping an hour makes it the start time. */
+  var HOURS_FROM = 6, HOURS_TO = 22, HOUR_RAIN = 30;
+  function hoursHtml(s) {
+    var h = wx.data && wx.data.hourly;
+    if (!h) return '';
+    var from = HOURS_FROM;
+    if (s.date === todayIso()) from = Math.max(from, new Date().getHours());
+    var hm = sessTime(s).split(':'), st = +hm[0] * 60 + (+hm[1] || 0);
+    var dur = s.type === 'RACE' ? (state.plan.targetSec || 0) / 60 : (s.dur || 0);
+    var end = st + Math.max(dur, 1), first = true, cells = '', id = esc(Track.sid(s));
+    for (var hr = from; hr <= HOURS_TO; hr++) {
+      var i = h.time.indexOf(s.date + 'T' + Calc.pad(hr) + ':00');
+      if (i < 0 || typeof h.apparent_temperature[i] !== 'number') continue;
+      var d = Outfit.describe(h.weather_code ? h.weather_code[i] : null, h.is_day ? h.is_day[i] === 1 : true, LANG);
+      var feels = Outfit.round(h.apparent_temperature[i]);
+      var rain = h.precipitation_probability ? h.precipitation_probability[i] : null;
+      var inRun = hr * 60 < end && (hr + 1) * 60 > st, start = inRun && first;
+      if (inRun) first = false;
+      cells += '<button type="button" class="nr-hour' + (inRun ? ' in' : '') + (start ? ' start' : '') + '" data-nr-hour="' + Calc.pad(hr) + ':00" data-sid="' + id + '"' +
+        (start ? ' aria-current="time"' : '') + ' aria-label="' + esc(t('nrHourAria', { h: fmtClock(Calc.pad(hr) + ':00'), t: feels, w: d[0] })) + '">' +
+        '<span class="nr-hh">' + esc(fmtClock(Calc.pad(hr) + ':00')) + '</span><span class="nr-he" aria-hidden="true">' + d[1] + '</span>' +
+        '<span class="nr-ht">' + feels + '°</span>' +
+        (typeof rain === 'number' && rain > HOUR_RAIN ? '<span class="nr-hr">💧' + Outfit.round(rain) + ' %</span>' : '') + '</button>';
+    }
+    if (!cells) return '';
+    return '<div class="nr-hours-box"><p class="muted tiny nr-hours-t">' + esc(t('nrHours')) + '</p><div class="nr-hours">' + cells + '</div></div>';
+  }
+  /** Keeps the session's first hour in view in each strip. */
+  function scrollHours() {
+    $all('.nr-hours').forEach(function (box) {
+      var on = box.querySelector('.start');
+      if (on && box.clientWidth) box.scrollLeft = Math.max(0, on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2); // .nr-hours is position: relative
+    });
+  }
+  function outfitHtml(s, inCard) {
     var p = place(), tx = Outfit.TEXT[LANG === 'en' ? 'en' : 'fr'];
+    if (!p && locating) return '<p class="muted small">' + esc(t('nrLocating')) + '</p>';
     if (!p) {
       return '<div class="nr-place"><label class="nr-f grow"><span>' + esc(t('nrCityAsk')) + '</span><input type="text" data-nr-city placeholder="' + esc(t('nrCityPh')) + '"></label>' +
         '<button type="button" class="btn-outline small" data-nr-city-go>' + esc(t('nrCityGo')) + '</button>' +
@@ -1333,15 +1370,25 @@
       return head + '</div><p class="small err">' + esc(t(wx.err === 'offline' ? 'nrOffline' : 'nrService')) +
         ' <button type="button" class="link small" data-nr-retry>' + esc(t('nrRetry')) + '</button></p>' + foot;
     }
+    var hours = inCard ? hoursHtml(s) : '';
     var w = Outfit.atSlot(wx.data, s.date, sessTime(s));
-    if (!w) return head + '</div><p class="muted small">' + esc(t('nrPast')) + '</p>' + foot;
+    if (!w) return head + '</div><p class="muted small">' + esc(t('nrPast')) + '</p>' + hours + foot;
     var type = Outfit.FROM_TRAIN[s.type] || 'easy', res = Outfit.build(w.apparent, state.next.cold, type);
     var d = Outfit.describe(w.code, w.isDay, LANG);
-    head += '<span class="pill nr-feels">' + esc(t('nrFeels', { t: res.feels, h: fmtClock(sessTime(s)) })) + '</span></div>' +
+    // Same pill as Dress2Run: the real feels-like, then the adjusted one when the profile changes it
+    var why = [];
+    if (state.next.cold) why.push(t('nrWhyCold'));
+    if (type !== 'easy') why.push(t('nrWhy_' + type));
+    var feels = why.length
+      ? t('nrFeelsAdj', { t: res.feels, h: fmtClock(sessTime(s)), a: res.adjusted, r: why.join(' + ') })
+      : t('nrFeels', { t: res.feels, h: fmtClock(sessTime(s)) });
+    head += '<span class="pill nr-feels">' + esc(feels) + '</span></div>' +
       '<p class="muted small nr-wx">' + esc(d[1] + ' ' + Outfit.round(w.temperature) + ' °C · ' + d[0] + ' · ' + t('nrWind', { v: Outfit.round(w.wind) }) +
-      (typeof w.rain === 'number' ? ' · ' + t('nrRain', { v: Outfit.round(w.rain) }) : '')) + '</p>';
-    var groups = Outfit.GROUP_ORDER.filter(function (g) { return res.groups[g].length; }).map(function (g) {
-      return '<div class="nr-g"><span class="nr-gt">' + esc(tx.groups[g]) + '</span><ul>' + res.groups[g].map(function (it) {
+      (typeof w.rain === 'number' ? ' · ' + t('nrRain', { v: Outfit.round(w.rain) }) : '')) + '</p>' + hours;
+    // Three sections, as in Dress2Run (Outfit.sections): top, bottom with socks, accessories on one line
+    var sec = Outfit.sections(res.groups);
+    var groups = Outfit.SECTION_ORDER.filter(function (k) { return sec[k].length; }).map(function (k) {
+      return '<div class="nr-g nr-g-' + k + '"><span class="nr-gt">' + esc(tx.sections[k]) + '</span><ul>' + sec[k].map(function (it) {
         return '<li>' + icon(Outfit.ITEM_ICON[it]) + esc(tx.items[it]) + '</li>';
       }).join('') + '</ul></div>';
     }).join('');
@@ -1354,8 +1401,9 @@
   function fillOutfits() {
     $all('[data-outfit]').forEach(function (el) {
       var s = Track.find(state.plan, el.getAttribute('data-outfit'));
-      if (s) el.innerHTML = outfitHtml(s);
+      if (s) el.innerHTML = outfitHtml(s, !!el.closest('.nr-card'));
     });
+    scrollHours();
     $all('a[data-fuel]').forEach(function (a) {
       var s = Track.find(state.plan, a.getAttribute('data-fuel'));
       if (s) a.href = fuelHref(s);
@@ -1364,7 +1412,19 @@
       var s = Track.find(state.plan, el.getAttribute('data-dress'));
       if (s) el.outerHTML = dressBtnHtml(s);
     });
+    autoHere();
     loadWeather();
+  }
+  /** "My location" chosen before (state.next.here, a flag: the position itself is never saved):
+   *  locate again at once, but only if the browser already allows it — never a permission prompt by itself. */
+  var autoTried = false;
+  function autoHere() {
+    if (autoTried || place() || locating || !state.next.here || !document.querySelector('.nr-card [data-outfit]')) return;
+    autoTried = true;
+    if (!navigator.geolocation || !navigator.permissions || !navigator.permissions.query) return;
+    navigator.permissions.query({ name: 'geolocation' }).then(function (r) {
+      if (r.state === 'granted' && !place()) useHere();
+    }).catch(function () { /* unknown: the "My location" button stays */ });
   }
   function loadWeather(force) {
     var p = place();
@@ -1394,6 +1454,7 @@
       var r = !err && d && d.results && d.results[0];
       if (r && typeof r.latitude === 'number') {
         state.next.city = { name: r.name, latitude: r.latitude, longitude: r.longitude };
+        state.next.here = false;
         herePos = null;
         wx = { key: '', data: null, at: 0, err: '', busy: '' };
         save();
@@ -1413,6 +1474,7 @@
       locating = false;
       var here = herePos = { isHere: true, name: '', latitude: pos.coords.latitude, longitude: pos.coords.longitude };
       wx = { key: '', data: null, at: 0, err: '', busy: '' };
+      if (!state.next.here) { state.next.here = true; save(); } // remember the choice, not the place
       fillOutfits();
       getJson(TOWN_URL + '?latitude=' + here.latitude + '&longitude=' + here.longitude + '&localityLanguage=' + LANG, function (err, d) {
         var name = !err && d && (d.city || d.locality);
@@ -1426,17 +1488,23 @@
       fillOutfits();
     }, { timeout: 15000, maximumAge: 5 * 60 * 1000 });
   }
+  /** A session's own start time (the start-time field or an hour of the strip); my usual time → no own time. */
+  function setSessTime(id, v) {
+    if (!/^\d{2}:\d{2}$/.test(v) || v === state.next.time) delete state.journal.times[id]; else state.journal.times[id] = v;
+    nrChanged(id);
+  }
   /** V4 actions, in the plan and in a session window. */
   function bindNextRun() {
     document.addEventListener('click', function (e) {
-      var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry]');
+      var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry],[data-nr-hour]');
       if (!el || !state.plan) return;
-      if (el.hasAttribute('data-nr-nav')) { nrPick += +el.getAttribute('data-nr-nav'); renderResult(); }
+      if (el.hasAttribute('data-nr-hour')) setSessTime(el.getAttribute('data-sid'), el.getAttribute('data-nr-hour'));
+      else if (el.hasAttribute('data-nr-nav')) { nrPick += +el.getAttribute('data-nr-nav'); renderResult(); }
       else if (el.hasAttribute('data-nr-usual')) { state.next.time = el.getAttribute('data-nr-usual'); nrChanged(); }
       else if (el.hasAttribute('data-nr-unmove')) moveSession(el.getAttribute('data-nr-unmove'), '');
       else if (el.hasAttribute('data-nr-city-go')) { var box = el.closest('.nr-place'), inp = box && box.querySelector('[data-nr-city]'); if (inp) findCity(inp.value); }
       else if (el.hasAttribute('data-nr-here')) useHere();
-      else if (el.hasAttribute('data-nr-change')) { state.next.city = null; herePos = null; wx = { key: '', data: null, at: 0, err: '', busy: '' }; save(); fillOutfits(); }
+      else if (el.hasAttribute('data-nr-change')) { state.next.city = null; state.next.here = false; herePos = null; wx = { key: '', data: null, at: 0, err: '', busy: '' }; save(); fillOutfits(); }
       else if (el.hasAttribute('data-nr-retry')) { wx.err = ''; wx.data = null; fillOutfits(); loadWeather(true); }
     });
     document.addEventListener('keydown', function (e) {
@@ -1445,11 +1513,8 @@
     document.addEventListener('change', function (e) {
       var el = e.target;
       if (!state.plan || !el.hasAttribute) return;
-      if (el.hasAttribute('data-nr-time')) {
-        var id = el.getAttribute('data-nr-time'), v = el.value;
-        if (!/^\d{2}:\d{2}$/.test(v) || v === state.next.time) delete state.journal.times[id]; else state.journal.times[id] = v;
-        nrChanged(id);
-      } else if (el.hasAttribute('data-nr-usual-time')) {
+      if (el.hasAttribute('data-nr-time')) setSessTime(el.getAttribute('data-nr-time'), el.value);
+      else if (el.hasAttribute('data-nr-usual-time')) {
         if (/^\d{2}:\d{2}$/.test(el.value)) { state.next.time = el.value; nrChanged(); }
       } else if (el.hasAttribute('data-nr-move')) {
         if (el.value) moveSession(el.getAttribute('data-nr-move'), el.value);

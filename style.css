@@ -380,11 +380,26 @@ button:disabled { opacity: 0.4; cursor: default; }
 .nr-feels { text-transform: none; font-size: 0.8rem; background: var(--green); color: var(--white); padding: 2px 8px; border-radius: var(--radius-small); }
 .nr-wx { margin: 4px 0 6px; }
 .nr-groups { display: grid; gap: 0; }
-.nr-g { display: grid; grid-template-columns: 64px 1fr; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
+.nr-g { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
 .nr-g:first-child { border-top: 0; }
 .nr-gt { font-size: 0.72rem; font-weight: 700; color: var(--muted); text-transform: uppercase; padding-top: 3px; }
 .nr-g ul, .nr-tips { list-style: none; margin: 0; padding: 0; }
 .nr-g li, .nr-tips li { display: flex; align-items: center; gap: 8px; font-size: 0.9rem; padding: 2px 0; }
+.nr-g-extras ul { display: flex; flex-wrap: wrap; gap: 0 16px; } /* accessories: one line */
+@media (max-width: 480px) { .nr-g { grid-template-columns: 1fr; gap: 2px; } } /* section name above its pieces */
+/* Hour by hour: horizontal scroll, the session's span highlighted, its first hour in full green */
+.nr-hours-box { margin: 2px 0 8px; }
+.nr-hours-t { margin: 0 0 4px; }
+.nr-hours { position: relative; display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.nr-hour { flex: 0 0 auto; min-width: 50px; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 4px; border: 1px solid var(--line); border-radius: var(--radius-small); background: var(--white); font: inherit; color: var(--ink); cursor: pointer; }
+.nr-hour:hover { border-color: var(--green); }
+.nr-hour.in { background: var(--green-soft); border-color: var(--green-line); }
+.nr-hour.start { background: var(--green); border-color: var(--green); color: var(--white); }
+.nr-hh { font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.nr-he { font-size: 1.05rem; line-height: 1.2; }
+.nr-ht { font-size: 0.85rem; font-weight: 700; }
+.nr-hr { font-size: 0.68rem; color: var(--green-dark); white-space: nowrap; }
+.nr-hour.start .nr-hr { color: var(--white); }
 .nr-tips { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .nr-tips li { font-size: 0.84rem; color: var(--muted); }
 .ico { display: inline-flex; width: 20px; height: 20px; flex-shrink: 0; color: var(--green); }

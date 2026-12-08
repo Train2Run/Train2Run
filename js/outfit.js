@@ -12,6 +12,7 @@ var Outfit = (function () {
   var TEXT = {
     fr: {
       groups: { head: "Tête", top: "Haut", hands: "Mains", bottom: "Bas", feet: "Pieds" },
+      sections: { top: "Haut", bottom: "Bas", extras: "Accessoires" },
       items: {
         beanie: "Bonnet",
         neckWarmer: "Tour de cou",
@@ -68,6 +69,7 @@ var Outfit = (function () {
     },
     en: {
       groups: { head: "Head", top: "Top", hands: "Hands", bottom: "Bottom", feet: "Feet" },
+      sections: { top: "Top", bottom: "Bottom", extras: "Accessories" },
       items: {
         beanie: "Beanie",
         neckWarmer: "Neck warmer",
@@ -146,6 +148,10 @@ var Outfit = (function () {
   ];
 
   var GROUP_ORDER = ["head", "top", "hands", "bottom", "feet"];
+
+  // How both apps show an outfit: three sections. Socks go with the bottom;
+  // head, hands and arm sleeves are accessories. An empty section is hidden.
+  var SECTION_ORDER = ["top", "bottom", "extras"];
 
   // Runner profile adjustments (°C), added together
   var COLD_OFFSET = -3;
@@ -241,6 +247,18 @@ var Outfit = (function () {
     return { feels: feels, adjusted: adjusted, band: BANDS.indexOf(band), groups: groups };
   }
 
+  /** The outfit's pieces in three sections: { top, bottom, extras }.
+   *  Display only: the rules (build) don't change. */
+  function sections(groups) {
+    function isSleeves(item) { return item === "armSleeves"; }
+    function notSleeves(item) { return item !== "armSleeves"; }
+    return {
+      top: groups.top.filter(notSleeves),
+      bottom: groups.bottom.concat(groups.feet),
+      extras: groups.head.concat(groups.hands, groups.top.filter(isSleeves)),
+    };
+  }
+
   /** Up to 3 tips, in order of priority. w = { apparent, rain, wind }. */
   function tips(groups, w, session) {
     var feels = round(w.apparent); // real feels-like, not adjusted
@@ -298,11 +316,11 @@ var Outfit = (function () {
   }
 
   return {
-    TEXT: TEXT, BANDS: BANDS, GROUP_ORDER: GROUP_ORDER, COLD_OFFSET: COLD_OFFSET,
+    TEXT: TEXT, BANDS: BANDS, GROUP_ORDER: GROUP_ORDER, SECTION_ORDER: SECTION_ORDER, COLD_OFFSET: COLD_OFFSET,
     SESSION_OFFSET: SESSION_OFFSET, SESSIONS: SESSIONS, ARM_SLEEVES_BELOW: ARM_SLEEVES_BELOW,
     MAX_TIPS: MAX_TIPS, FROM_TRAIN: FROM_TRAIN, TO_TYPE: TO_TYPE, FORECAST_DAYS: FORECAST_DAYS,
     HOURLY: HOURLY, ICONS: ICONS, ITEM_ICON: ITEM_ICON, TIP_ICON: TIP_ICON, WEATHER_CODES: WEATHER_CODES,
-    round: round, offset: offset, bandIndex: bandIndex, build: build, tips: tips, describe: describe,
+    round: round, offset: offset, bandIndex: bandIndex, build: build, sections: sections, tips: tips, describe: describe,
     hourKey: hourKey, atSlot: atSlot, availableFrom: availableFrom,
   };
 })();
