@@ -1816,15 +1816,18 @@
   function weekGridHtml(map, ppg, hilly) {
     var cells = '';
     for (var d = 0; d < 7; d++) {
-      var x = map[d], f = x && x[1] && x[0] !== 'T' ? Plan.FORMATS[Plan.hillFormat(x[1], hilly)] : null, p = ppg[d]; // tempo reps change week to week
-      var main = x || p ? (x ? x[0] : 'PPG') : 'rest';
+      // General phase: the X-session day is a third tempo (X in the specific phase only); tempo reps change week to week
+      var x = map[d], isX = x && x[0] === 'X', p = ppg[d];
+      var f = x && x[1] && x[0] !== 'T' && !isX ? Plan.FORMATS[Plan.hillFormat(x[1], hilly)] : null;
+      var main = x || p ? (x ? (isX ? 'T' : x[0]) : 'PPG') : 'rest';
       // Full name, or the short one on a phone ("Foot.", "SL")
       var nm = function (k) { return '<span class="full">' + esc(t('n_' + k)) + '</span><span class="short">' + esc(t('s_' + k)) + '</span>'; };
       cells += '<div class="wk-d"><span class="wk-n">' + esc(t('wd' + d)) + '</span><span class="tag tag-' + main + '">' +
-        (main === 'rest' ? esc(t('n_rest')) : nm(main)) + '</span>' + (f ? '<small>' + esc(f.reps + '×' + fmtLen(f.dur)) + '</small>' : '') +
+        (main === 'rest' ? esc(t('n_rest')) : nm(main)) + '</span>' + (f ? '<small>' + esc(f.reps + '×' + fmtLen(f.dur)) + '</small>' : isX ? '<small>' + esc(t('xSpecShort')) + '</small>' : '') +
         (x && p ? '<span class="tag tag-PPG" title="' + esc(t('afterRun')) + '">+ ' + nm('PPG') + '</span>' : '') + '</div>';
     }
-    return '<div class="wk">' + cells + '</div>';
+    var hasX = map.some(function (x) { return x && x[0] === 'X'; });
+    return '<div class="wk">' + cells + '</div>' + (hasX ? '<p class="muted small">' + esc(t('xSpecNote')) + '</p>' : '');
   }
   /** F19 in the form (step 3): the week these settings give, live, with "Another rotation" (applied by "Build / Update my plan"). */
   var rotCount = 1;
@@ -1865,7 +1868,8 @@
     for (var d = 0; d < 7; d++) {
       var x = plan.map[d], f = x && x[1] && x[0] !== 'T' ? Plan.FORMATS[Plan.hillFormat(x[1], plan.hilly)] : null;
       if (!x && !ppg[d]) continue;
-      items += '<span class="wl-d"><b>' + esc(t('wd' + d)) + '</b> <span class="tag tag-' + (x ? x[0] : 'PPG') + '">' + esc(t('s_' + (x ? x[0] : 'PPG'))) +
+      items += '<span class="wl-d"><b>' + esc(t('wd' + d)) + '</b> <span class="tag tag-' + (x ? x[0] : 'PPG') + '"' +
+        (x && x[0] === 'X' ? ' title="' + esc(t('xSpecTip')) + '"' : '') + '>' + esc(t('s_' + (x ? x[0] : 'PPG'))) +
         (f ? ' ' + esc(f.reps + '×' + fmtLen(f.dur)) : '') + (x && ppg[d] ? ' + ' + esc(t('s_PPG')) : '') + '</span></span>';
     }
     var later = last > todayIso() && state.journal.rotChanges.some(function (u) { return u.from === last; });
