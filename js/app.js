@@ -1102,6 +1102,7 @@
   var herePos = null;  // "my location": this visit only, never saved
   var locating = false; // waiting for the browser's position
   var nrPick = 0;      // which upcoming session the card shows
+  var nrFocus = null;  // a session just moved (Track.sid): the card keeps showing it, even outside the 7 days
 
   function isRun(s) { return RUN_TYPES.indexOf(s.type) >= 0; }
   function addDaysIso(ds, n) { return Plan.iso(Plan.addDays(Plan.toDate(ds), n)); }
@@ -1144,6 +1145,7 @@
     var group = partners(s);
     for (var d = w.firstDay; d <= w.end; d = addDaysIso(d, 1)) {
       if (d === s.date || d === plan.raceDate) continue;
+      if (d < todayIso() && d !== (s.home || s.date)) continue; // never into the past (putting it back home stays possible)
       var busy = w.sessions.some(function (x) { return x.date === d && isRun(x) && group.indexOf(x) < 0; });
       if (!busy) out.push(d);
     }
@@ -1157,6 +1159,7 @@
       if (!to || to === home) delete state.journal.moves[k]; else state.journal.moves[k] = to;
     });
     applyMoves(state.plan);
+    nrFocus = Track.sid(s); // the card follows the moved session, so "Put it back" stays at hand
     nrChanged(id);
   }
   /** F26: a hard session (or the long run) moved next to another hard day. */
@@ -1193,8 +1196,10 @@
   function nextRunHtml(plan) {
     var list = upcoming(plan);
     if (!list.length) return '';
-    var week = list.filter(inForecast);
+    var week = list.filter(function (x) { return inForecast(x) || Track.sid(x) === nrFocus; });
     if (!week.length) week = [list[0]];
+    var fi = week.map(Track.sid).indexOf(nrFocus);
+    if (fi >= 0) nrPick = fi; else nrFocus = null;
     nrPick = Math.max(0, Math.min(nrPick, week.length - 1));
     var s = week[nrPick];
     var usual = USUAL.map(function (u) {
@@ -1499,7 +1504,7 @@
       var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry],[data-nr-hour]');
       if (!el || !state.plan) return;
       if (el.hasAttribute('data-nr-hour')) setSessTime(el.getAttribute('data-sid'), el.getAttribute('data-nr-hour'));
-      else if (el.hasAttribute('data-nr-nav')) { nrPick += +el.getAttribute('data-nr-nav'); renderResult(); }
+      else if (el.hasAttribute('data-nr-nav')) { nrFocus = null; nrPick += +el.getAttribute('data-nr-nav'); renderResult(); }
       else if (el.hasAttribute('data-nr-usual')) { state.next.time = el.getAttribute('data-nr-usual'); nrChanged(); }
       else if (el.hasAttribute('data-nr-unmove')) moveSession(el.getAttribute('data-nr-unmove'), '');
       else if (el.hasAttribute('data-nr-city-go')) { var box = el.closest('.nr-place'), inp = box && box.querySelector('[data-nr-city]'); if (inp) findCity(inp.value); }
