@@ -234,17 +234,34 @@ var Outfit = (function () {
     return BANDS.length - 1;
   }
 
+  /* Rain: drizzle, rain, freezing rain, showers or thunderstorm, or a chance of rain from RAIN_FROM %. */
+  var RAIN_FROM = 50;
+  var RAIN_WINDBREAKER_MAX = 20; // feels-like °C: above it, no windbreaker for the rain
+  var RACE_RAIN_WINDBREAKER_MAX = 3; // same, on race day
+  var RAIN_CODES = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99];
+
+  /** True when it rains or rain is likely. w = { code, rain } (both optional). */
+  function isRainy(w) {
+    if (!w) return false;
+    if (RAIN_CODES.indexOf(w.code) >= 0) return true;
+    return typeof w.rain === "number" && w.rain >= RAIN_FROM;
+  }
+
   /** The outfit for a feels-like temperature and a runner profile.
-   *  Returns { feels (rounded), adjusted, band, groups: { head: [...], ... } }. */
-  function build(apparent, cold, session) {
+   *  w (optional) = { code, rain }: when it rains and it feels like 20 °C or less (3 °C or less on race day), a windbreaker is added.
+   *  Returns { feels (rounded), adjusted, band, rainy, groups: { head: [...], ... } }. */
+  function build(apparent, cold, session, w) {
     var feels = round(apparent);
     var adjusted = feels + offset(cold, session);
     var band = BANDS[bandIndex(adjusted)];
     var groups = {};
     GROUP_ORDER.forEach(function (key) { groups[key] = (band.items[key] || []).slice(); });
+    var rainy = isRainy(w);
+    var rainMax = session === "race" ? RACE_RAIN_WINDBREAKER_MAX : RAIN_WINDBREAKER_MAX;
+    if (rainy && feels <= rainMax && groups.top.indexOf("windbreaker") < 0) groups.top.push("windbreaker");
     var shortTop = groups.top.indexOf("shortSleeve") >= 0 || groups.top.indexOf("tankTop") >= 0;
     if (shortTop && feels < ARM_SLEEVES_BELOW) groups.top.push("armSleeves");
-    return { feels: feels, adjusted: adjusted, band: BANDS.indexOf(band), groups: groups };
+    return { feels: feels, adjusted: adjusted, band: BANDS.indexOf(band), rainy: rainy, groups: groups };
   }
 
   /** The outfit's pieces in three sections: { top, bottom, extras }.
@@ -268,7 +285,7 @@ var Outfit = (function () {
     if (session === "long") keys.push("longFood");
     if (session === "long" && feels >= 15) keys.push("longDrink");
     if (session !== "race" && session !== "long" && feels >= 20) keys.push("heatDrink");
-    if (typeof w.rain === "number" && w.rain >= 50) keys.push("rain");
+    if (isRainy(w)) keys.push("rain");
     if (w.wind >= 30 && groups.top.indexOf("windbreaker") < 0) keys.push("wind");
     return keys.slice(0, MAX_TIPS);
   }
@@ -320,6 +337,7 @@ var Outfit = (function () {
     SESSION_OFFSET: SESSION_OFFSET, SESSIONS: SESSIONS, ARM_SLEEVES_BELOW: ARM_SLEEVES_BELOW,
     MAX_TIPS: MAX_TIPS, FROM_TRAIN: FROM_TRAIN, TO_TYPE: TO_TYPE, FORECAST_DAYS: FORECAST_DAYS,
     HOURLY: HOURLY, ICONS: ICONS, ITEM_ICON: ITEM_ICON, TIP_ICON: TIP_ICON, WEATHER_CODES: WEATHER_CODES,
+    RAIN_FROM: RAIN_FROM, RAIN_WINDBREAKER_MAX: RAIN_WINDBREAKER_MAX, RACE_RAIN_WINDBREAKER_MAX: RACE_RAIN_WINDBREAKER_MAX, RAIN_CODES: RAIN_CODES, isRainy: isRainy,
     round: round, offset: offset, bandIndex: bandIndex, build: build, sections: sections, tips: tips, describe: describe,
     hourKey: hourKey, atSlot: atSlot, availableFrom: availableFrom,
   };

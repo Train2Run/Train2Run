@@ -1378,7 +1378,7 @@
     var hours = inCard ? hoursHtml(s) : '';
     var w = Outfit.atSlot(wx.data, s.date, sessTime(s));
     if (!w) return head + '</div><p class="muted small">' + esc(t('nrPast')) + '</p>' + hours + foot;
-    var type = Outfit.FROM_TRAIN[s.type] || 'easy', res = Outfit.build(w.apparent, state.next.cold, type);
+    var type = Outfit.FROM_TRAIN[s.type] || 'easy', res = Outfit.build(w.apparent, state.next.cold, type, w); // w: rain at the slot (windbreaker rule)
     var d = Outfit.describe(w.code, w.isDay, LANG);
     // Same pill as Dress2Run: the real feels-like, then the adjusted one when the profile changes it
     var why = [];
