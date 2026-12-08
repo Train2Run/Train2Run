@@ -379,6 +379,15 @@ button:disabled { opacity: 0.4; cursor: default; }
 .nr-ot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .nr-feels { text-transform: none; font-size: 0.8rem; background: var(--green); color: var(--white); padding: 2px 8px; border-radius: var(--radius-small); }
 .nr-wx { margin: 4px 0 6px; }
+/* As in Dress2Run: emoji, big feels-like (light weight), then the weather and the real temperature */
+.nr-now { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+.nr-now.first { margin-top: 0; }
+.nr-ot-low { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--line); } /* "Your outfit" and its pill, above the clothes */
+.nr-emoji { font-size: 2rem; line-height: 1; }
+.nr-temp { font-size: 2.3rem; font-weight: 400; letter-spacing: -1px; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.nr-now-t { min-width: 0; }
+.nr-now-t p { margin: 0; }
+.nr-desc { font-weight: 700; font-size: 0.98rem; }
 .nr-groups { display: grid; gap: 0; }
 .nr-g { display: grid; grid-template-columns: 92px 1fr; gap: 8px; padding: 5px 0; border-top: 1px solid var(--line); }
 .nr-g:first-child { border-top: 0; }

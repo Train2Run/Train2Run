@@ -1387,8 +1387,13 @@
     var feels = why.length
       ? t('nrFeelsAdj', { t: res.feels, h: fmtClock(sessTime(s)), a: res.adjusted, r: why.join(' + ') })
       : t('nrFeels', { t: res.feels, h: fmtClock(sessTime(s)) });
-    head += '<span class="pill nr-feels">' + esc(feels) + '</span></div>' +
-      '<p class="muted small nr-wx">' + esc(d[1] + ' ' + Outfit.round(w.temperature) + ' °C · ' + d[0] + ' · ' + t('nrWind', { v: Outfit.round(w.wind) }) +
+    // Weather first, then "Your outfit" with its pill, right above the clothes
+    var weather =
+      // As in Dress2Run: big feels-like on the left (what the outfit is chosen on), then the weather and the real temperature
+      '<div class="nr-now first"><span class="nr-emoji" aria-hidden="true">' + d[1] + '</span>' +
+      '<span class="nr-temp" aria-label="' + esc(t('nrFeelsNow', { t: Outfit.round(w.apparent) })) + '">' + Outfit.round(w.apparent) + ' °C</span>' +
+      '<div class="nr-now-t"><p class="nr-desc">' + esc(d[0]) + '</p><p class="muted small">' + esc(t('nrReal', { t: Outfit.round(w.temperature) })) + '</p></div></div>' +
+      '<p class="muted small nr-wx">' + esc(t('nrWind', { v: Outfit.round(w.wind) }) +
       (typeof w.rain === 'number' ? ' · ' + t('nrRain', { v: Outfit.round(w.rain) }) : '')) + '</p>' + hours;
     // Three sections, as in Dress2Run (Outfit.sections): top, bottom with socks, accessories on one line
     var sec = Outfit.sections(res.groups);
@@ -1398,7 +1403,8 @@
       }).join('') + '</ul></div>';
     }).join('');
     var tips = Outfit.tips(res.groups, w, type);
-    return head + '<div class="nr-groups">' + groups + '</div>' +
+    head = '<div class="nr-ot nr-ot-low"><strong>' + esc(t('nrOutfit')) + '</strong><span class="pill nr-feels">' + esc(feels) + '</span></div>';
+    return weather + head + '<div class="nr-groups">' + groups + '</div>' +
       (tips.length ? '<ul class="nr-tips">' + tips.map(function (k) { return '<li>' + icon(Outfit.TIP_ICON[k]) + esc(tx.tips[k]) + '</li>'; }).join('') + '</ul>' : '') +
       foot + '<p class="muted tiny">' + esc(t('nrCredit')) + '</p>';
   }
