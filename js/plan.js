@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-rp-long';
+  var MODEL = '2026-12-rp-long-b'; // after the "X-session every specific week" trial: plans built with it are rebuilt
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -32,7 +32,7 @@ var Plan = (function () {
     hillL8: { reps: 8, dur: 120, rec: 120, hill: true },
     hillL6: { reps: 6, dur: 120, rec: 120, hill: true }
   };
-  /** Lighter versions used in the first third of the general phase (5–7 runs): rep volume grows slowly. */
+  /** Lighter versions, used by the load control (X-session: 20 → 15 → 12 hills). */
   var REDUCED = { '5x6': '4x6', '4x6': '3x6', '3x10': '2x10', '10x3': '7x3', hill20: 'hill15', hill15: 'hill12', hillL10: 'hillL8', hillL8: 'hillL6' };
   /** F22: a race with at least 5 m of D+ per km is hilly; its X-session uses the long-climb formats. */
   var HILLY_PER_KM = 5;

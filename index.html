@@ -1,139 +1,225 @@
 <!DOCTYPE html>
 <html lang="fr">
 <head>
-  <meta charset="UTF-8">
+  <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dress2Run</title>
-  <!-- Inter (close to Strava's look); falls back to the system font offline -->
+  <title>Train2Run – plan d'entraînement méthode norvégienne</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400..800;1,800&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="page">
-  <header class="hero">
-    <div class="wrap">
-      <!-- Title + F7 language switch on one row -->
-      <div class="title-row">
-        <h1>Dress2Run</h1>
-        <div class="pill-toggle small" role="group" id="lang-group">
+  <div class="app">
+    <!-- ============ LEFT: setup ============ -->
+    <aside class="panel setup">
+      <header class="top">
+        <div>
+          <h1 class="logo">Train2Run</h1>
+          <p class="tagline" data-i18n="tagline"></p>
+        </div>
+        <div class="seg seg-small" id="langSwitch" role="group" aria-label="Language">
           <button type="button" data-lang="fr">FR</button>
           <button type="button" data-lang="en">EN</button>
         </div>
-      </div>
+      </header>
 
-      <!-- F1: city search -->
-      <form class="search" id="search-form" novalidate>
-        <label for="city-input" class="visually-hidden" id="city-label"></label>
-        <input id="city-input" type="text" autocomplete="off" spellcheck="false">
-        <button type="submit" id="search-button"></button>
-      </form>
+      <!-- Following a plan: one-line summary of the goal, chances and "Edit my plan" (the form below is hidden) -->
+      <section class="card follow" id="followCard" hidden></section>
 
-      <!-- F9: use my location + F6: recent cities, one scrollable line,
-           right under the search bar -->
-      <div class="recent" id="recent">
-        <button type="button" class="chip chip-location" id="btn-location"></button>
-        <span class="recent-icon" id="recent-icon" aria-hidden="true"><span class="icon" data-icon="clock"></span></span>
-        <span class="visually-hidden" id="recent-label"></span>
-        <div class="recent-list" id="recent-list" role="group" aria-labelledby="recent-label"></div>
-      </div>
+      <div id="setupForm">
+      <!-- Saved plans (F17), shown here only before a plan exists; otherwise in the ⋯ menu -->
+      <section class="card saved" id="myPlans"></section>
 
-      <!-- F8: runner profile -->
-      <div class="controls">
-        <span class="visually-hidden" id="cold-label"></span>
-        <div class="pill-toggle" role="group" aria-labelledby="cold-label">
-          <button type="button" data-setting="cold" data-value="false" id="btn-not-cold"></button>
-          <button type="button" data-setting="cold" data-value="true" id="btn-cold"></button>
-        </div>
-        <span class="visually-hidden" id="session-label"></span>
-        <div class="pill-toggle" role="group" aria-labelledby="session-label">
-          <button type="button" data-setting="session" data-value="easy" id="btn-easy"></button>
-          <button type="button" data-setting="session" data-value="intense" id="btn-intense"></button>
-          <button type="button" data-setting="session" data-value="long" id="btn-long"></button>
-          <button type="button" data-setting="session" data-value="race" id="btn-race"></button>
-        </div>
-      </div>
-    </div>
-  </header>
+      <!-- On a phone, while creating a plan: one step per screen ("wizard") -->
+      <div class="wiz-progress" id="wizProgress" hidden></div>
 
-  <main class="wrap">
-    <!-- F4: friendly messages -->
-    <p class="message" id="message" role="status" aria-live="polite" hidden></p>
-
-    <!-- F14: the Train2Run session this outfit is for -->
-    <p class="slot" id="slot" hidden></p>
-
-    <div class="results">
-      <!-- Welcome: shown when no city is displayed, suggests "use my location" -->
-      <section class="card welcome" id="welcome" hidden>
-        <h2 id="welcome-title"></h2>
-        <p class="welcome-text" id="welcome-text"></p>
-        <button type="button" class="big-button" id="welcome-location"></button>
-      </section>
-
-      <!-- F2: current weather, compact -->
-      <section class="card weather" id="weather" hidden>
-        <h2 class="city" id="city-name"></h2>
-        <div class="now">
-          <span class="emoji" id="weather-emoji" aria-hidden="true"></span>
-          <span class="temp" id="temp"></span>
-          <div class="now-text">
-            <p class="description" id="description"></p>
-            <p class="feels" id="feels-like"></p>
+      <!-- 1. Goal -->
+      <section class="step-block" data-step="1">
+      <h2 class="step" data-i18n="s1Title"></h2>
+      <section class="card">
+        <div class="field"><span class="lbl" data-i18n="distance"></span>
+          <div class="seg" data-bind="race.distance">
+            <button type="button" data-value="5k" data-i18n="d5k"></button>
+            <button type="button" data-value="10k" data-i18n="d10k"></button>
+            <button type="button" data-value="half" data-i18n="dhalf"></button>
+            <button type="button" data-value="marathon" data-i18n="dmarathon"></button>
           </div>
         </div>
-        <ul class="stats">
-          <li id="stat-humidity"><span class="icon" data-icon="drop"></span><span class="visually-hidden" id="label-humidity"></span> <b id="humidity"></b></li>
-          <li id="stat-wind"><span class="icon" data-icon="wind"></span><span class="visually-hidden" id="label-wind"></span> <b id="wind"></b></li>
-          <li id="stat-rain"><span class="icon" data-icon="umbrella"></span><span class="visually-hidden" id="label-rain"></span> <b id="rain"></b></li>
-        </ul>
-        <!-- F16: today hour by hour (feels-like); tap an hour = the time of my run -->
-        <div class="hours" id="hours" hidden>
-          <span class="visually-hidden" id="hours-label"></span>
-          <div class="hours-list" id="hours-list" role="group" aria-labelledby="hours-label"></div>
-        </div>
-      </section>
-
-      <!-- F3: running outfit -->
-      <section class="card outfit" id="outfit" hidden>
-        <div class="outfit-head">
-          <h2 id="outfit-title"></h2>
-          <!-- One green pill on the right: the feels-like band,
-               or the adjusted temperature when a switch is on -->
-          <div class="outfit-temps">
-            <p class="band" id="outfit-band"></p>
+        <div class="row">
+          <label class="field"><span data-i18n="raceDate"></span>
+            <input type="date" data-bind="race.date"></label>
+          <div class="field"><span class="lbl" data-i18n="target"></span>
+            <div class="inline">
+              <input type="number" min="0" max="9" class="w-s" data-bind="race.th" aria-label="hours"><span data-i18n="h"></span>
+              <input type="number" min="0" max="59" class="w-s" data-bind="race.tm" aria-label="minutes"><span data-i18n="min"></span>
+              <input type="number" min="0" max="59" class="w-s" data-bind="race.ts" aria-label="seconds"><span data-i18n="sec"></span>
+            </div>
           </div>
         </div>
-        <!-- F17: one card per piece of clothing; a card opens 4 Fusion products -->
-        <div class="pieces" id="outfit-groups"></div>
+        <div class="row">
+          <label class="field grow"><span><span data-i18n="raceName"></span> <em class="opt" data-i18n="optional"></em></span>
+            <input type="text" data-bind="race.name" data-i18n-ph="raceNamePh"></label>
+          <label class="field"><span><span data-i18n="dplus"></span> <em class="opt" data-i18n="optional"></em></span>
+            <input type="number" min="0" class="w-m" data-bind="race.dplus" placeholder="0"></label>
+        </div>
+        <div class="field"><span class="lbl" data-i18n="prepTitle"></span>
+          <p class="prep-auto" id="prepAuto"></p>
+          <div id="prepFields" hidden>
+            <div class="row">
+              <label class="field"><span data-i18n="startDate"></span>
+                <input type="date" id="startDate"><small class="calc" id="startCalc"></small></label>
+              <label class="field"><span data-i18n="weeksLbl"></span>
+                <input type="number" min="1" max="52" class="w-m" id="weeks"><small class="calc" id="weeksCalc"></small></label>
+            </div>
+            <small class="hint" data-i18n="prepHint"></small>
+          </div>
+        </div>
+      </section>
       </section>
 
-      <!-- F10: tips (hydration, nutrition, weather), only when relevant -->
-      <section class="card tips" id="tips" hidden>
-        <h2 id="tips-title"></h2>
-        <ul class="tips-list" id="tips-list"></ul>
+      <!-- 2. Profile: level, VO2max and the recent race(s) that set the paces -->
+      <section class="step-block" data-step="2">
+      <h2 class="step" data-i18n="s2Title"></h2>
+      <section class="card">
+        <div class="field"><span class="lbl" data-i18n="level"></span>
+          <div class="seg" data-bind="profile.level">
+            <button type="button" data-value="beginner" data-i18n="beginner"></button>
+            <button type="button" data-value="intermediate" data-i18n="intermediate"></button>
+            <button type="button" data-value="advanced" data-i18n="advanced"></button>
+          </div>
+        </div>
+        <!-- Long runs: the longest run of the last 4 weeks sets the first long run (PRD › Long runs) -->
+        <div class="field"><span><span data-i18n="lrLabel"></span> <em class="opt" data-i18n="optional"></em></span>
+          <div class="inline">
+            <input type="number" min="0" max="6" class="w-s" id="lrH" data-bind="profile.lrH" aria-label="hours"><span data-i18n="h"></span>
+            <input type="number" min="0" max="59" step="5" class="w-s" id="lrM" data-bind="profile.lrM" aria-label="minutes"><span data-i18n="min"></span>
+          </div>
+          <small class="hint" data-i18n="lrHint"></small>
+        </div>
+        <label class="field"><span><span data-i18n="vo2"></span> <em class="opt" data-i18n="optional"></em></span>
+          <input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
+        <div class="field"><span class="lbl" data-i18n="resultsTitle"></span>
+          <!-- Before the first plan: the distance actually run (5 km by default) -->
+          <div class="seg race-pick" id="racePick" hidden></div>
+          <div class="row races">
+            <div class="race-res" data-race="5k" hidden>
+              <label class="field"><span data-i18n="t5k"></span><input type="text" class="w-m" placeholder="22:30" data-bind="profile.t5k"></label>
+              <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.d5k"></label>
+            </div>
+            <div class="race-res" data-race="10k" hidden>
+              <label class="field"><span data-i18n="t10k"></span><input type="text" class="w-m" placeholder="47:00" data-bind="profile.t10k"></label>
+              <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.d10k"></label>
+            </div>
+            <div class="race-res" data-race="half" hidden>
+              <label class="field"><span data-i18n="thalf"></span><input type="text" class="w-m" placeholder="1:45:00" data-bind="profile.thalf"></label>
+              <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.dhalf"></label>
+            </div>
+            <div class="race-res" data-race="marathon" hidden>
+              <label class="field"><span data-i18n="tmarathon"></span><input type="text" class="w-m" placeholder="3:45:00" data-bind="profile.tmarathon"></label>
+              <label class="field"><span data-i18n="dplus"></span><input type="number" min="0" class="w-m" placeholder="0" data-bind="profile.dmarathon"></label>
+            </div>
+          </div>
+          <div class="row" data-race="cooper" hidden>
+            <label class="field"><span data-i18n="halfCooper"></span><input type="number" min="0" class="w-m" placeholder="1500" data-bind="profile.halfCooper"></label>
+            <label class="field"><span data-i18n="cooper"></span><input type="number" min="0" class="w-m" placeholder="2800" data-bind="profile.cooper"></label>
+          </div>
+          <div class="race-add" id="raceAdd"></div>
+          <small class="hint" id="timeHint" data-i18n="timeHint"></small>
+        </div>
+        <details class="fold-card" id="hrFold">
+          <summary><span data-i18n="hrFuelTitle"></span> <em class="opt" id="hrFoldCount"></em></summary>
+          <small class="hint" data-i18n="hrFuelHint"></small>
+          <div class="row">
+            <label class="field"><span data-i18n="age"></span><input type="number" min="0" class="w-m" data-bind="profile.age"></label>
+            <label class="field"><span data-i18n="weight"></span><input type="number" min="0" class="w-m" data-bind="profile.weight"></label>
+          </div>
+          <div class="row">
+            <label class="field"><span data-i18n="hrMax"></span><input type="number" min="0" class="w-m" data-bind="profile.hrMax"></label>
+            <label class="field"><span data-i18n="hrLT1"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT1"></label>
+            <label class="field"><span data-i18n="hrLT2"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT2"></label>
+          </div>
+        </details>
       </section>
 
-      <!-- F13: link to the companion app Fuel2Run (fuel and hydration),
-           under the tips when there are some, else right under the outfit -->
-      <section class="card fuel" id="fuel" hidden>
-        <a class="big-button fuel-button" id="fuel-link" href="https://fuel2run.github.io/Fuel2Run/" target="_blank" rel="noopener"></a>
-        <p class="fuel-text" id="fuel-text"></p>
+      <section class="card prob" id="probCard"></section>
       </section>
 
-      <!-- F5: 7-day forecast -->
-      <section class="card forecast" id="forecast" hidden>
-        <h2 id="forecast-title"></h2>
-        <ol class="days" id="forecast-days"></ol>
+      <!-- 3. Training week -->
+      <section class="step-block" data-step="3">
+      <h2 class="step" data-i18n="s3Title"></h2>
+      <section class="card">
+        <div class="field"><span class="lbl" data-i18n="runs"></span>
+          <div class="seg" data-bind="prefs.runs" data-num>
+            <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
+            <button type="button" data-value="4">4</button><button type="button" data-value="5">5</button>
+            <button type="button" data-value="6">6</button><button type="button" data-value="7">7</button>
+          </div>
+        </div>
+        <div class="field" id="daysField"><span class="lbl" data-i18n="days"></span>
+          <div class="seg days" id="days">
+            <button type="button" data-day="0" data-i18n="wd0"></button><button type="button" data-day="1" data-i18n="wd1"></button>
+            <button type="button" data-day="2" data-i18n="wd2"></button><button type="button" data-day="3" data-i18n="wd3"></button>
+            <button type="button" data-day="4" data-i18n="wd4"></button><button type="button" data-day="5" data-i18n="wd5"></button>
+            <button type="button" data-day="6" data-i18n="wd6"></button>
+          </div>
+          <small class="hint" data-i18n="daysHint"></small>
+          <small class="hint" id="ppgNote"></small>
+        </div>
+        <div class="field"><span class="lbl" data-i18n="ppg"></span>
+          <div class="seg" data-bind="prefs.ppg" data-num>
+            <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
+            <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
+          </div>
+        </div>
+        <div class="field" id="optionField"><span class="lbl" data-i18n="option"></span>
+          <div class="seg" data-bind="prefs.option">
+            <button type="button" data-value="A" data-i18n="optA"></button>
+            <button type="button" data-value="B" data-i18n="optB"></button>
+          </div>
+          <small class="hint" id="hillyHint"></small>
+        </div>
+        <!-- F19: the week pattern these settings give, with the other rotations -->
+        <div class="rot rot-form" id="rotPreview" hidden></div>
+        <div class="field" id="doublesField"><span class="lbl" data-i18n="doubles"></span>
+          <div class="seg" data-bind="prefs.doubles" data-num>
+            <button type="button" data-value="0">0</button><button type="button" data-value="1">1</button>
+            <button type="button" data-value="2">2</button><button type="button" data-value="3">3</button>
+          </div>
+          <small class="hint" data-i18n="doublesHint"></small>
+        </div>
+        <details class="fold-card" id="maxFold">
+          <summary><span data-i18n="maxWeekly"></span> <em class="opt" id="maxFoldVal"></em></summary>
+          <div class="inline">
+            <input type="number" min="0" max="20" class="w-s" data-bind="prefs.maxH" aria-label="hours"><span data-i18n="h"></span>
+            <input type="number" min="0" max="59" step="5" class="w-s" data-bind="prefs.maxM" aria-label="minutes"><span data-i18n="min"></span>
+          </div>
+          <small class="hint" data-i18n="maxHint"></small>
+        </details>
       </section>
-    </div>
+      </section>
 
-    <footer class="credit" id="credit"></footer>
-  </main>
+      <div class="errors" id="errors"></div>
+      <button type="button" class="btn-primary wide" id="buildBtn" data-i18n="build"></button>
+      <div class="wiz-nav" id="wizNav" hidden>
+        <button type="button" class="btn-clear" id="wizBack" data-i18n="back"></button>
+        <button type="button" class="btn-primary" id="wizNext" data-i18n="next"></button>
+      </div>
+      <button type="button" class="btn-outline wide" id="saveAsNew" data-i18n="saveAsNew" hidden></button>
+      <button type="button" class="btn-clear wide" id="cancelEdit" data-i18n="cancelEdit" hidden></button>
+      <button type="button" class="btn-clear wide" id="clearBtn" data-i18n="clearValues"></button>
+      </div>
+      <p class="footer" data-i18n="footer"></p>
+    </aside>
+
+    <!-- ============ RIGHT: result ============ -->
+    <main class="panel result" id="result"></main>
   </div>
 
-  <script src="outfit.js"></script>
-  <script src="app.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/calc.js"></script>
+  <script src="js/plan.js"></script>
+  <script src="js/track.js"></script>
+  <script src="js/outfit.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>
