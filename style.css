@@ -357,6 +357,9 @@ button:disabled { opacity: 0.4; cursor: default; }
 .rt-form { align-items: flex-end; }
 .rt-form select { border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: 7px 6px; background: var(--white); font: inherit; min-height: 36px; }
 .small.err { color: var(--red-ink); }
+/* F31: endurance index in the form */
+.e-result { margin: 8px 0 0; line-height: 1.45; }
+.e-result .err { color: var(--red-ink); }
 
 /* V4: next run card — slot, move, outfit (Dress2Run rules), fuel (Fuel2Run) */
 .box.nextrun { background: var(--green-soft); border-color: var(--green-line); color: var(--ink); padding: 12px 14px; margin: 0 0 12px; }

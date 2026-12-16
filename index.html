@@ -126,6 +126,17 @@
           <div class="race-add" id="raceAdd"></div>
           <small class="hint" id="timeHint" data-i18n="timeHint"></small>
         </div>
+        <!-- F31: endurance index — the 3′ + 12′ test first, else the flat races above -->
+        <details class="fold-card" id="eFold">
+          <summary><span data-i18n="eTitle"></span> <em class="opt" id="eFoldVal"></em></summary>
+          <small class="hint" data-i18n="eHow"></small>
+          <div class="row">
+            <label class="field"><span data-i18n="e3"></span><input type="number" min="0" class="w-m" placeholder="850" data-bind="profile.e3"></label>
+            <label class="field"><span data-i18n="e12"></span><input type="number" min="0" class="w-m" placeholder="2900" data-bind="profile.e12"></label>
+          </div>
+          <small class="hint" data-i18n="eRacesHint"></small>
+          <p class="small e-result" id="eResult"></p>
+        </details>
         <details class="fold-card" id="hrFold">
           <summary><span data-i18n="hrFuelTitle"></span> <em class="opt" id="hrFoldCount"></em></summary>
           <small class="hint" data-i18n="hrFuelHint"></small>

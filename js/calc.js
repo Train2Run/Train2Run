@@ -152,6 +152,61 @@ var Calc = (function () {
     return { used: best, all: all };
   }
 
+  /* ---------- F31: endurance index ---------- */
+  /* Riegel exponent k = least-squares slope of ln(time) on ln(distance); index = 100 × (2 − k), rounded
+     (the trails-in-france.com calculator's index). The 3′ + 12′ test sets the scale. Two flat races or more are
+     brought onto it: their index − the index of a typical runner on the same races (VDOT model) + E_TEST.
+     From E_THRESHOLD up the runner is "enduring", below "powerful". */
+  var E_TEST = 91, E_THRESHOLD = 89, E_FLAT_MAX = 5, E_RATIO_MIN = 2;
+  /** pts: [{ dist (m), sec }] → raw index, or null if fewer than 2 points or distances and times don't both rise. */
+  function rawIndex(pts) {
+    var p = pts.slice().sort(function (a, b) { return a.dist - b.dist; }), n = p.length;
+    if (n < 2) return null;
+    for (var i = 1; i < n; i++) if (!(p[i].dist > p[i - 1].dist && p[i].sec > p[i - 1].sec)) return null;
+    var xs = p.map(function (q) { return Math.log(q.dist); }), ys = p.map(function (q) { return Math.log(q.sec); });
+    var mx = xs.reduce(function (a, x) { return a + x; }, 0) / n, my = ys.reduce(function (a, y) { return a + y; }, 0) / n;
+    var sxx = 0, sxy = 0;
+    for (i = 0; i < n; i++) { sxx += (xs[i] - mx) * (xs[i] - mx); sxy += (xs[i] - mx) * (ys[i] - my); }
+    return 100 * (2 - sxy / sxx);
+  }
+  /** The 3′ + 12′ test (metres in each): { index, raw, source: 'test' }, { error } or null when not filled.
+   *  error: 'order' (12′ not longer than 3′), 'range' (unlikely distances), 'incoherent' (index over 100 or below 0). */
+  function testIndex(e3, e12) {
+    var a = parseFloat(e3), b = parseFloat(e12);
+    if (!(a > 0) || !(b > 0)) return null;
+    if (b <= a) return { error: 'order' };
+    var v3 = vdot(a, 3), v12 = vdot(b, 12);
+    if (!(v3 > 10 && v3 < 95 && v12 > 10 && v12 < 95)) return { error: 'range' };
+    var raw = rawIndex([{ dist: a, sec: 180 }, { dist: b, sec: 720 }]);
+    if (raw === null || raw > 100 || raw < 0) return { error: 'incoherent' };
+    return { index: Math.round(raw), raw: raw, source: 'test' };
+  }
+  /** Flat recent races (under 5 m of D+ per km), the longest at least twice the shortest, brought onto the test scale:
+   *  { index, raw, expected, source: 'races', keys }, { error } or null when there are fewer than 2 flat races. */
+  function raceIndex(profile) {
+    var flat = results(profile).filter(function (r) { return RESULT_KEYS.indexOf(r.key) >= 0 && r.dplus / (r.dist / 1000) < E_FLAT_MAX; });
+    if (flat.length < 2) return null;
+    var dists = flat.map(function (r) { return r.dist; });
+    if (Math.max.apply(null, dists) / Math.min.apply(null, dists) < E_RATIO_MIN) return { error: 'ratio' };
+    var raw = rawIndex(flat.map(function (r) { return { dist: r.dist, sec: r.flatSec }; }));
+    if (raw === null || raw > 100 || raw < 0) return { error: 'incoherent' };
+    var vd = flat.reduce(function (a, r) { return a + r.vdot; }, 0) / flat.length;
+    var expected = rawIndex(flat.map(function (r) { return { dist: r.dist, sec: predictSec(r.dist, vd) }; }));
+    return { index: Math.round(raw - expected + E_TEST), raw: raw, expected: expected, source: 'races',
+      keys: flat.map(function (r) { return r.key; }) };
+  }
+  /** The runner's endurance index: the test first, else the races. { index, source, … } or { index: null, test, races }
+   *  (test / races: what went wrong with each, if anything). */
+  function endurance(profile) {
+    var t = testIndex(profile.e3, profile.e12);
+    if (t && !t.error) return t;
+    var r = raceIndex(profile);
+    if (r && !r.error) return r;
+    return { index: null, test: t, races: r };
+  }
+  /** 'enduring' (index ≥ 89), 'powerful' (below) or '' (no index). */
+  function eProfile(index) { return typeof index === 'number' && isFinite(index) ? (index >= E_THRESHOLD ? 'enduring' : 'powerful') : ''; }
+
   /* ---------- Paces ---------- */
   var TEMPO_LENGTHS = [45, 180, 300, 360, 480, 600];
   var EASY = [0.55, 0.65];
@@ -280,6 +335,8 @@ var Calc = (function () {
     bandFor: bandFor, repPace: repPace, tempoPct: tempoPct, tempoPace: tempoPace, recoveryFor: recoveryFor, EASY: EASY,
     parseTime: parseTime, fmtPace: fmtPace, fmtTime: fmtTime, fmtMinutes: fmtMinutes, pad: pad,
     results: results, testResult: testResult, bestResult: bestResult, paces: paces, heartRates: heartRates,
+    rawIndex: rawIndex, testIndex: testIndex, raceIndex: raceIndex, endurance: endurance, eProfile: eProfile,
+    E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_RATIO_MIN: E_RATIO_MIN,
     gainPct: gainPct, spreadFor: spreadFor, success: success, tierFor: tierFor, phi: phi,
     GAIN: GAIN, RUN_FACTOR: RUN_FACTOR, MARATHON_BIAS: MARATHON_BIAS
   };

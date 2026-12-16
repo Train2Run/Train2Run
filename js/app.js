@@ -9,7 +9,8 @@
     profile: { height: '', weight: '', age: '', vo2: '', t5k: '', t10k: '', thalf: '', tmarathon: '',
       d5k: '', d10k: '', dhalf: '', dmarathon: '',
       halfCooper: '', cooper: '', hrMax: '', hrLT1: '', hrLT2: '', level: 'intermediate',
-      lrH: '', lrM: '' }, // longest run of the last 4 weeks (optional): sets the first long run
+      lrH: '', lrM: '', // longest run of the last 4 weeks (optional): sets the first long run
+      e3: '', e12: '' }, // F31: 3′ + 12′ endurance test, metres in each (optional)
     prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [false, false, false, false, false, false, false], ppgMode: '', doubles: 0, rotation: 0 },
     plan: null, planKey: null, tab: 'plan', errors: [],
     feedback: {},      // F13: RPE feedback of the current plan, by Track.sid
@@ -19,7 +20,8 @@
     planView: 'month', // Plan tab: 'month' (calendar, the default) or 'list' (weeks)
     // V3: what happened during the plan. Answers to the level-up checks (F20, by check id), "one more run"
     // changes with the week setup used before them, re-tests (F23) and accepted advice (F21).
-    journal: { checks: {}, levelUps: [], retests: [], adjust: [], rotChanges: [], moves: {}, times: {} },
+    // etests: new 3′ + 12′ tests during the plan (F31).
+    journal: { checks: {}, levelUps: [], retests: [], adjust: [], rotChanges: [], moves: {}, times: {}, etests: [] },
     // V4 (next run): usual start time, outfit city (never the device location) and "I feel the cold".
     // Per session, the journal keeps its own time (times, by Track.sid) and its moved day (moves, by Track.sid).
     // here: "my location" was the last choice (a flag only), so the card locates again when the browser allows it.
@@ -78,16 +80,17 @@
   }
   function withJournal(j) {
     var d = merge(clone(DEFAULT.journal), isObj(j) ? j : {});
-    ['levelUps', 'retests', 'adjust', 'rotChanges'].forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; });
+    ['levelUps', 'retests', 'adjust', 'rotChanges', 'etests'].forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; });
     ['checks', 'moves', 'times'].forEach(function (k) { if (!isObj(d[k])) d[k] = {}; });
     return d;
   }
   /** Journal parts that change the plan (F20, F21, F23); null when there are none, so older plans keep their key. */
   function journalKey(j) {
-    var rc = j.rotChanges && j.rotChanges.length;
-    if (!(j.levelUps.length || j.retests.length || j.adjust.length || rc)) return null;
+    var rc = j.rotChanges && j.rotChanges.length, et = j.etests && j.etests.length;
+    if (!(j.levelUps.length || j.retests.length || j.adjust.length || rc || et)) return null;
     var k = { l: j.levelUps, r: j.retests, a: j.adjust };
     if (rc) k.rc = j.rotChanges; // only when present, so older plans keep their key
+    if (et) k.e = j.etests;
     return k;
   }
   function entryKey(race, profile, prefs, plan, journal) {
@@ -194,7 +197,8 @@
       });
     });
     $all('#days button').forEach(function (b) { b.classList.toggle('on', !!state.prefs.days[+b.getAttribute('data-day')]); });
-    $('#optionField').style.display = state.prefs.runs >= 6 ? '' : 'none';
+    // F31: 5k and 10k have no option A / B, the endurance index sets the specific phase
+    $('#optionField').style.display = state.prefs.runs >= 6 && !Plan.isShort(state.race.distance) ? '' : 'none';
     $('#hillyHint').textContent = Plan.isHilly(state.race.dplus, state.race.distance) ? t('hillyHint') : ''; // F22
     $('#doublesField').style.display = state.profile.level === 'advanced' ? '' : 'none';
     // Recent long run left empty: the default first long run of the level, in light grey
@@ -205,7 +209,29 @@
     renderPrep();
     renderRaces();
     renderFolds();
+    renderEndurance();
     renderRotPreview();
+  }
+  /* ---------- F31: endurance index in the form (step 2) ---------- */
+  /** "Endurance index 91 · enduring profile (3′ + 12′ test)", what went wrong with the test, or how to get an index. */
+  function renderEndurance() {
+    var el = $('#eResult'), e = endur(), short = Plan.isShort(state.race.distance);
+    if (!el) return;
+    var h = '';
+    if (e.index !== null) {
+      h = '<b>' + esc(t('eLine', { i: e.index, p: t('eProf_' + Calc.eProfile(e.index)) })) + '</b> <span class="muted">(' +
+        esc(t(e.source === 'test' ? 'eSrcTest' : 'eSrcRaces')) + ')</span>' +
+        '<br><span class="muted">' + esc(short ? t('eDoes_' + Calc.eProfile(e.index)) : t('eNoEffect')) + '</span>';
+    } else {
+      h = '<span class="muted">' + esc(t(short ? 'eNoneShort' : 'eNone')) + '</span>';
+      if (e.races && e.races.error === 'incoherent') h = '<span class="err">' + esc(t('eErrRaces')) + '</span><br>' + h;
+    }
+    // A test filled in but not usable: say why (the races, if any, give the index meanwhile)
+    var te = e.index === null ? e.test : e.source !== 'test' ? Calc.testIndex(state.profile.e3, state.profile.e12) : null;
+    if (te && te.error) h = '<span class="err">' + esc(t('eErr_' + te.error)) + '</span><br>' + h;
+    el.innerHTML = h;
+    var ef = $('#eFoldVal');
+    if (ef) ef.textContent = e.index !== null ? t('eShort', { i: e.index }) : t('optional');
   }
   function renderPPGNote() {
     var short = ppgShortage(), el = $('#ppgNote');
@@ -613,9 +639,14 @@
         return { from: u.from, prev: { runs: u.prev.runs, option: u.prev.option, avail: u.prev.days, rotation: u.prev.rotation } };
       }),
       retests: state.journal.retests.map(function (r) { return { date: r.date, vdot: r.vdot }; }),
-      adjust: state.journal.adjust.map(function (a) { return { sid: a.sid, tip: a.tip, n: a.info && a.info.n }; })
+      adjust: state.journal.adjust.map(function (a) { return { sid: a.sid, tip: a.tip, n: a.info && a.info.n }; }),
+      // F31: endurance index (test first, else races) and new tests during the plan
+      eIndex: endur().index, eSource: endur().source || '',
+      etests: state.journal.etests.map(function (r) { return { date: r.date, index: r.index }; })
     };
   }
+  /** F31: the runner's endurance index from the form (3′ + 12′ test first, else flat races). */
+  function endur() { return Calc.endurance(state.profile); }
   // A plan saved with older calculation rules is rebuilt silently when its inputs
   // are unchanged, so paces always follow the current PRD rules.
   function refreshStalePlan() {
@@ -874,12 +905,14 @@
       case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′' + (s.walk ? ' + ' + t('walkPlus', { w: s.walk }) : '');
       case 'T': return n + half + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
       case 'X': return n + ' ' + s.reps + ' × ' + fmtLen(s.repSec);
-      case 'RP': return t('n_X') + ' ' + s.reps + ' × ' + fmtDist(s.repDist); // race pace = the X-session close to the race
+      case 'RP': return t('n_X') + ' ' + s.reps + ' × ' + fmtDist(s.repDist) + tailText(s); // race pace = the X-session close to the race
       case 'SPR': return n + ' 6 × 15″';
       case 'RACE': return n + ' ' + t('d' + state.plan.raceKey);
     }
     return n;
   }
+  /** F31: " + 3 × 300 m" when a race-pace session ends with faster short reps. */
+  function tailText(s) { return s.tail ? ' + ' + s.tail.reps + ' × ' + fmtDist(s.tail.dist) : ''; }
   /** Calendar colour: race-pace work is shown as the X-session it replaces. */
   function calType(s) { return s.type === 'RP' ? 'X' : s.type; }
   /** Compact label for narrow calendars (phones): "Tempo ☀ 3×10′", "Sess. X 12×1′", "SL 80′". */
@@ -889,7 +922,7 @@
       case 'E': case 'L': return n + ' ' + Math.round(s.dur) + '′' + (s.walk ? ' + ' + s.walk + '′ ' + t('walkShort') : '');
       case 'T': return n + (s.pm ? ' ☾' : s.am ? ' ☀' : '') + ' ' + x(s.reps, fmtLen(s.repSec));
       case 'X': return n + ' ' + x(s.reps, fmtLen(s.repSec));
-      case 'RP': return t('s_X') + ' ' + x(s.reps, fmtDist(s.repDist).replace(' ', ''));
+      case 'RP': return t('s_X') + ' ' + x(s.reps, fmtDist(s.repDist).replace(' ', '')) + (s.tail ? '+' + x(s.tail.reps, s.tail.dist) : '');
     }
     return n;
   }
@@ -1591,7 +1624,10 @@
   function runOf(s) { return Plan.isRun(s.type) ? s.dur : 0; }
   /** Quality minutes: work at tempo intensity or harder only (tempo, X-session and race-pace reps, sprints),
    *  without warm-up, recoveries or cool-down. The race itself is not counted. */
-  function workOf(s) { return (s.type === 'T' || s.type === 'X' || s.type === 'RP' || s.type === 'SPR') && s.reps && s.repSec ? s.reps * s.repSec / 60 : 0; }
+  function workOf(s) {
+    if (!((s.type === 'T' || s.type === 'X' || s.type === 'RP' || s.type === 'SPR') && s.reps && s.repSec)) return 0;
+    return s.reps * s.repSec / 60 + (s.tail ? s.tail.reps * s.tail.repSec / 60 : 0);
+  }
   /** Running time, quality share and load of a week (or calendar row): { run, work, pct } */
   function weekRun(w) {
     var run = 0, work = 0;
@@ -1799,6 +1835,7 @@
     var secs = [['prog-paces', t('progPaces'), pacesHtml()], ['prog-load', t('progLoad'), trackHtml(plan)]];
     if (checks) secs.push(['prog-checks', t('chkList'), checks]);
     if (b) secs.push(['prog-retest', t('rtTitle'), retestHtml(b)]);
+    secs.push(['prog-etest', t('etTitle'), etestHtml()]); // F31
     return '<nav class="prog-nav" aria-label="' + esc(t('tabProgress')) + '">' + secs.map(function (s) {
       return '<button type="button" class="link small" data-jump="' + s[0] + '">' + esc(s[1]) + '</button>';
     }).join('') + '</nav>' + secs.map(function (s) {
@@ -1864,6 +1901,7 @@
     if (issues.length) warns.push(t('qualityWarn', { list: issues.map(function (i) { return t('q_' + i.code, { n: i.week }); }).join(', ') }));
     warns.forEach(function (w) { h += '<div class="box warn">' + esc(w) + '</div>'; });
     if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) h += '<div class="box ok">' + esc(t('hillyPlan')) + '</div>';
+    h += enduranceBoxHtml(plan);
     // Long runs: peak below the advised one for the distance, or faster rises to reach it (PRD › Long runs)
     var lg = plan.long, dn = t('d' + plan.raceKey).toLowerCase();
     if (lg && lg.limit === 'time') h += '<div class="box info">' + esc(t('longPeakTime', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.planned), m: Calc.fmtMinutes(maxWeekly() || 0) })) + '</div>';
@@ -1871,6 +1909,20 @@
     else if (lg && lg.peak < lg.cap) h += '<div class="box info">' + esc(t('longPeakLow', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.cap), dist: dn })) + '</div>';
     if (lg && lg.nAcc) h += '<div class="box info">' + esc(t(lg.nAcc === 1 ? 'longFastOne' : 'longFast', { k: lg.nAcc, c: Calc.fmtMinutes(Math.min(lg.peak, lg.cap)) })) + '</div>';
     return h + weekLineHtml(plan) + loadHtml(plan); // two lines of the same look, one after the other
+  }
+  /** F31: the endurance index of the plan and what it changes (5k / 10k: the specific phase; half / marathon: nothing yet). */
+  function enduranceBoxHtml(plan) {
+    var en = plan.endurance;
+    if (!en || (!en.applies && en.index === null)) return '';
+    var h;
+    if (en.index === null) h = t('ePlanNone');
+    else h = t('ePlan', { i: en.index, p: t('eProf_' + en.profile), src: t(en.source === 'test' ? 'eSrcTest' : 'eSrcRaces') }) + ' ' +
+      (en.applies ? t('eDoes_' + en.profile) : t('eNoEffect'));
+    // The latest 3′ + 12′ test of the plan, when it changed the index
+    var last = state.journal.etests.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
+    if (last) h += ' ' + t('ePlanRetest', { d: fmtShort(last.date), i: last.index, p: t('eProf_' + Calc.eProfile(last.index)), from: fmtShort(Plan.weekAfter(last.date)) });
+    // FR short months end with a dot ("14 déc.") before the sentence's own dot
+    return '<div class="box info">' + esc(h.replace(/\.\.$/, '.')) + '</div>';
   }
   /** List view: the weeks. */
   function planHtml(plan) {
@@ -2015,7 +2067,8 @@
       case 'E': case 'L': return P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km' + (s.walk ? ' · ' + t('walkPlus', { w: s.walk }) : '');
       case 'T': return (s.pm ? t('pm') + ' · ' : s.am ? t('am') + ' · ' : '') + s.reps + ' × ' + fmtLen(s.repSec) + ' · ' + P(s.pace.fast) + '–' + P(s.pace.slow) + ' /km';
       case 'X': return t('mainX', { reps: s.reps, len: fmtLen(s.repSec) });
-      case 'RP': return s.reps + ' × ' + fmtDist(s.repDist) + ' · ' + t('rpPace', { p: P(s.pace.mid) });
+      case 'RP': return s.reps + ' × ' + fmtDist(s.repDist) + ' · ' + t('rpPace', { p: P(s.pace.mid) }) +
+        (s.tail ? ' · ' + s.tail.reps + ' × ' + fmtDist(s.tail.dist) + ' ' + t('tailPace', { p: P(s.tail.pace) }) : '');
       case 'SPR': return '6 × 15″';
       case 'RACE': return t('d' + state.plan.raceKey) + ' · ' + Calc.fmtTime(state.plan.targetSec);
       case 'PPG': return t('mainPPG').split(':')[0] + (s.afterRun ? ' · ' + t('afterRunShort') : '');
@@ -2067,9 +2120,11 @@
         break;
       case 'RP':
         rows.push(['f_warmup', t('warmupText')]);
-        rows.push(['f_main', t('mainRP', { reps: s.reps, dist: fmtDist(s.repDist), race: raceName })]);
-        rows.push(['f_pace', t('paceRace', { p: P(s.pace.mid) }) + ' · ' + s.reps + ' × ' + Calc.fmtTime(s.repSec)]);
-        rows.push(['f_rec', t('recText', { r: fmtRec(s.rec) })]);
+        rows.push(['f_main', t('mainRP', { reps: s.reps, dist: fmtDist(s.repDist), race: raceName }) +
+          (s.tail ? ' ' + t('mainTail', { reps: s.tail.reps, dist: fmtDist(s.tail.dist) }) : '')]);
+        rows.push(['f_pace', t('paceRace', { p: P(s.pace.mid) }) + ' · ' + s.reps + ' × ' + Calc.fmtTime(s.repSec) +
+          (s.tail ? ' — ' + fmtDist(s.tail.dist) + ' : ' + t('paceRace', { p: P(s.tail.pace) }) + ' · ' + Calc.fmtTime(s.tail.repSec) : '')]);
+        rows.push(['f_rec', t('recText', { r: fmtRec(s.rec) }) + (s.tail ? ' — ' + fmtDist(s.tail.dist) + ' : ' + t('recTail', { r: fmtRec(s.tail.rec) }) : '')]);
         rows.push(['f_cd', t('cdText', { m: s.cooldown })]);
         break;
       case 'SPR':
@@ -2157,6 +2212,45 @@
     if (!r) return;
     confirmBox(t('rtDelTitle'), t('rtDelText', { d: fmtDate(r.date) }), t('deletePlan'), function () {
       state.journal.retests = state.journal.retests.filter(function (x) { return x.id !== id; });
+      rebuild();
+    }, true);
+  }
+
+  /* ---------- F31: a new 3′ + 12′ test during the plan ---------- */
+  function etestHtml() {
+    var plan = state.plan, max = retestMax(plan), list = state.journal.etests.slice().sort(function (x, y) { return x.date < y.date ? -1 : 1; });
+    var h = '<div class="retest"><p class="muted small">' + esc(t(Plan.isShort(plan.raceKey) ? 'etIntro' : 'etIntroLong')) + '</p>';
+    if (list.length) {
+      h += '<ul class="rt-list">' + list.map(function (r) {
+        return '<li><span><b>' + esc(fmtDate(r.date)) + '</b> · 3′ ' + esc(num(r.e3)) + ' m · 12′ ' + esc(num(r.e12)) + ' m</span>' +
+          '<span class="muted">' + esc(t('eShort', { i: r.index })) + ' · ' + esc(t('eProf_' + Calc.eProfile(r.index))) + ' · ' +
+          esc(t('etFrom', { d: fmtShort(Plan.weekAfter(r.date)) })) + '</span>' +
+          '<button type="button" class="link danger" data-del-etest="' + esc(r.id) + '">' + esc(t('deletePlan')) + '</button></li>';
+      }).join('') + '</ul>';
+    }
+    if (plan.startDate > max) return h + '<p class="muted small">' + esc(t('etLater', { d: fmtDate(plan.startDate) })) + '</p></div>';
+    return h + '<div class="row rt-form">' +
+      '<label class="field"><span>' + esc(t('rtDate')) + '</span><input type="date" id="etDate" min="' + esc(plan.startDate) + '" max="' + esc(max) + '" value="' + esc(max) + '"></label>' +
+      '<label class="field"><span>' + esc(t('e3')) + '</span><input type="number" min="0" class="w-m" id="etE3" placeholder="850"></label>' +
+      '<label class="field"><span>' + esc(t('e12')) + '</span><input type="number" min="0" class="w-m" id="etE12" placeholder="2900"></label>' +
+      '<button type="button" class="btn-primary small" data-action="etest">' + esc(t('etAdd')) + '</button></div>' +
+      '<p class="small" id="etMsg"></p></div>';
+  }
+  function addEtest() {
+    var plan = state.plan, max = retestMax(plan), msg = $('#etMsg');
+    var date = $('#etDate').value, e3 = $('#etE3').value.trim(), e12 = $('#etE12').value.trim();
+    msg.className = 'small err';
+    if (!date || date < plan.startDate || date > max) { msg.textContent = t('rtErrDate', { a: fmtDate(plan.startDate), b: fmtDate(max) }); return; }
+    var r = Calc.testIndex(e3, e12);
+    if (!r || r.error) { msg.textContent = t(r ? 'eErr_' + r.error : 'etErrEmpty'); return; }
+    state.journal.etests.push({ id: 'e' + Date.now().toString(36), date: date, e3: e3, e12: e12, index: r.index });
+    rebuild();
+  }
+  function deleteEtest(id) {
+    var r = state.journal.etests.filter(function (x) { return x.id === id; })[0];
+    if (!r) return;
+    confirmBox(t('etDelTitle'), t('etDelText', { d: fmtDate(r.date) }), t('deletePlan'), function () {
+      state.journal.etests = state.journal.etests.filter(function (x) { return x.id !== id; });
       rebuild();
     }, true);
   }
@@ -2427,11 +2521,13 @@
       if (e.target.closest('[data-action="print"]')) { printPlan(); return; }
       if (e.target.closest('[data-action="adjust"]')) { applyAdvice(); return; }
       if (e.target.closest('[data-action="retest"]')) { addRetest(); return; }
-      var v3 = e.target.closest('[data-undo-adjust],[data-del-retest],[data-chk],[data-chk-close],[data-levelup],[data-undo-levelup]');
+      if (e.target.closest('[data-action="etest"]')) { addEtest(); return; }
+      var v3 = e.target.closest('[data-undo-adjust],[data-del-retest],[data-del-etest],[data-chk],[data-chk-close],[data-levelup],[data-undo-levelup]');
       if (v3) {
         var chk = v3.closest('[data-check]'), cid = chk && chk.getAttribute('data-check');
         if (v3.hasAttribute('data-undo-adjust')) undoAdjust(v3.getAttribute('data-undo-adjust'));
         else if (v3.hasAttribute('data-del-retest')) deleteRetest(v3.getAttribute('data-del-retest'));
+        else if (v3.hasAttribute('data-del-etest')) deleteEtest(v3.getAttribute('data-del-etest'));
         else if (v3.hasAttribute('data-chk')) answerCheck(cid, v3.getAttribute('data-chk'), v3.getAttribute('data-v'));
         else if (v3.hasAttribute('data-chk-close')) closeCheck(cid);
         else if (v3.hasAttribute('data-levelup')) levelUp(cid, v3.getAttribute('data-levelup'));
