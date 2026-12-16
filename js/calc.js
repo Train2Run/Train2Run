@@ -157,7 +157,8 @@ var Calc = (function () {
      (the trails-in-france.com calculator's index). The 3′ + 12′ test sets the scale. Two flat races or more are
      brought onto it: their index − the index of a typical runner on the same races (VDOT model) + E_TEST.
      From E_THRESHOLD up the runner is "enduring", below "powerful". */
-  var E_TEST = 91, E_THRESHOLD = 89, E_FLAT_MAX = 5, E_RATIO_MIN = 2;
+  // Races: flat under 5 m of D+ per km; 5–10 m/km still used, at their flat-equivalent time, index marked approximate
+  var E_TEST = 91, E_THRESHOLD = 89, E_FLAT_MAX = 5, E_HILLY_MAX = 10, E_RATIO_MIN = 2;
   /** pts: [{ dist (m), sec }] → raw index, or null if fewer than 2 points or distances and times don't both rise. */
   function rawIndex(pts) {
     var p = pts.slice().sort(function (a, b) { return a.dist - b.dist; }), n = p.length;
@@ -181,12 +182,13 @@ var Calc = (function () {
     if (raw === null || raw > 100 || raw < 0) return { error: 'incoherent' };
     return { index: Math.round(raw), raw: raw, source: 'test' };
   }
-  /** Flat recent races (under 5 m of D+ per km), the longest at least twice the shortest, brought onto the test scale:
-   *  { index, raw, expected, source: 'races', keys }, { error } or null when there are fewer than 2 flat races. */
+  /** Recent races under 10 m of D+ per km (at their flat-equivalent time), the longest at least twice the shortest,
+   *  brought onto the test scale: { index, raw, expected, source: 'races' or 'racesApprox' (a race with 5–10 m/km), keys },
+   *  { error } or null when there are fewer than 2 usable races. */
   function raceIndex(profile) {
     var races = results(profile).filter(function (r) { return RESULT_KEYS.indexOf(r.key) >= 0; });
-    var flat = races.filter(function (r) { return r.dplus / (r.dist / 1000) < E_FLAT_MAX; });
-    // Two races or more, but too few flat ones: say which ones don't count (D+)
+    var flat = races.filter(function (r) { return r.dplus / (r.dist / 1000) < E_HILLY_MAX; });
+    // Two races or more, but too few usable ones: say which ones don't count (D+)
     if (flat.length < 2 && races.length >= 2) return { error: 'hilly', hilly: races.filter(function (r) { return flat.indexOf(r) < 0; }).map(function (r) { return { key: r.key, dplus: r.dplus }; }) };
     if (flat.length < 2) return null;
     var dists = flat.map(function (r) { return r.dist; });
@@ -195,8 +197,9 @@ var Calc = (function () {
     if (raw === null || raw > 100 || raw < 0) return { error: 'incoherent' };
     var vd = flat.reduce(function (a, r) { return a + r.vdot; }, 0) / flat.length;
     var expected = rawIndex(flat.map(function (r) { return { dist: r.dist, sec: predictSec(r.dist, vd) }; }));
-    return { index: Math.round(raw - expected + E_TEST), raw: raw, expected: expected, source: 'races',
-      keys: flat.map(function (r) { return r.key; }) };
+    var approx = flat.some(function (r) { return r.dplus / (r.dist / 1000) >= E_FLAT_MAX; });
+    return { index: Math.round(raw - expected + E_TEST), raw: raw, expected: expected, source: approx ? 'racesApprox' : 'races',
+      approx: approx, keys: flat.map(function (r) { return r.key; }) };
   }
   /** The runner's endurance index: the test first, else the races. { index, source, … } or { index: null, test, races }
    *  (test / races: what went wrong with each, if anything). */
@@ -339,7 +342,7 @@ var Calc = (function () {
     parseTime: parseTime, fmtPace: fmtPace, fmtTime: fmtTime, fmtMinutes: fmtMinutes, pad: pad,
     results: results, testResult: testResult, bestResult: bestResult, paces: paces, heartRates: heartRates,
     rawIndex: rawIndex, testIndex: testIndex, raceIndex: raceIndex, endurance: endurance, eProfile: eProfile,
-    E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_RATIO_MIN: E_RATIO_MIN,
+    E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_HILLY_MAX: E_HILLY_MAX, E_RATIO_MIN: E_RATIO_MIN,
     gainPct: gainPct, spreadFor: spreadFor, success: success, tierFor: tierFor, phi: phi,
     GAIN: GAIN, RUN_FACTOR: RUN_FACTOR, MARATHON_BIAS: MARATHON_BIAS
   };

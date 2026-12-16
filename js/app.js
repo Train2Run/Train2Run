@@ -214,13 +214,15 @@
   }
   /* ---------- F31: endurance index in the form (step 2) ---------- */
   /** "Endurance index 91 · enduring profile (3′ + 12′ test)", what went wrong with the test, or how to get an index. */
+  /** Where the index comes from: the test, the races, or races with some D+ (approximate). */
+  function eSrcKey(src) { return src === 'test' ? 'eSrcTest' : src === 'racesApprox' ? 'eSrcRacesApprox' : 'eSrcRaces'; }
   function renderEndurance() {
     var el = $('#eResult'), e = endur(), short = Plan.isShort(state.race.distance);
     if (!el) return;
     var h = '';
     if (e.index !== null) {
       h = '<b>' + esc(t('eLine', { i: e.index, p: t('eProf_' + Calc.eProfile(e.index)) })) + '</b> <span class="muted">(' +
-        esc(t(e.source === 'test' ? 'eSrcTest' : 'eSrcRaces')) + ')</span>' +
+        esc(t(eSrcKey(e.source))) + ')</span>' +
         '<br><span class="muted">' + esc(short ? t('eDoes_' + Calc.eProfile(e.index)) : t('eNoEffect')) + '</span>';
     } else {
       h = '<span class="muted">' + esc(t(short ? 'eNoneShort' : 'eNone')) + '</span>';
@@ -1919,7 +1921,7 @@
     if (!en || (!en.applies && en.index === null)) return '';
     var h;
     if (en.index === null) h = t('ePlanNone');
-    else h = t('ePlan', { i: en.index, p: t('eProf_' + en.profile), src: t(en.source === 'test' ? 'eSrcTest' : 'eSrcRaces') }) + ' ' +
+    else h = t('ePlan', { i: en.index, p: t('eProf_' + en.profile), src: t(eSrcKey(en.source)) }) + ' ' +
       (en.applies ? t('eDoes_' + en.profile) : t('eNoEffect'));
     // The latest 3′ + 12′ test of the plan, when it changed the index
     var last = state.journal.etests.slice().sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
