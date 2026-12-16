@@ -225,13 +225,16 @@
     } else {
       h = '<span class="muted">' + esc(t(short ? 'eNoneShort' : 'eNone')) + '</span>';
       if (e.races && e.races.error === 'incoherent') h = '<span class="err">' + esc(t('eErrRaces')) + '</span><br>' + h;
+      if (e.races && e.races.error === 'hilly') h = '<span class="err">' + esc(t('eErrHilly', { r: e.races.hilly.map(function (x) {
+        return t('d' + x.key) + ' (D+ ' + Math.round(x.dplus) + ' m)'; }).join(', ') })) + '</span><br>' + h;
     }
     // A test filled in but not usable: say why (the races, if any, give the index meanwhile)
     var te = e.index === null ? e.test : e.source !== 'test' ? Calc.testIndex(state.profile.e3, state.profile.e12) : null;
     if (te && te.error) h = '<span class="err">' + esc(t('eErr_' + te.error)) + '</span><br>' + h;
     el.innerHTML = h;
     var ef = $('#eFoldVal');
-    if (ef) ef.textContent = e.index !== null ? t('eShort', { i: e.index }) : t('optional');
+    var bad = (te && te.error) || (e.races && e.races.error);
+    if (ef) ef.textContent = e.index !== null ? t('eShort', { i: e.index }) : bad ? t('eCheck') : t('optional');
   }
   function renderPPGNote() {
     var short = ppgShortage(), el = $('#ppgNote');

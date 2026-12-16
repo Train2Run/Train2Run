@@ -184,7 +184,10 @@ var Calc = (function () {
   /** Flat recent races (under 5 m of D+ per km), the longest at least twice the shortest, brought onto the test scale:
    *  { index, raw, expected, source: 'races', keys }, { error } or null when there are fewer than 2 flat races. */
   function raceIndex(profile) {
-    var flat = results(profile).filter(function (r) { return RESULT_KEYS.indexOf(r.key) >= 0 && r.dplus / (r.dist / 1000) < E_FLAT_MAX; });
+    var races = results(profile).filter(function (r) { return RESULT_KEYS.indexOf(r.key) >= 0; });
+    var flat = races.filter(function (r) { return r.dplus / (r.dist / 1000) < E_FLAT_MAX; });
+    // Two races or more, but too few flat ones: say which ones don't count (D+)
+    if (flat.length < 2 && races.length >= 2) return { error: 'hilly', hilly: races.filter(function (r) { return flat.indexOf(r) < 0; }).map(function (r) { return { key: r.key, dplus: r.dplus }; }) };
     if (flat.length < 2) return null;
     var dists = flat.map(function (r) { return r.dist; });
     if (Math.max.apply(null, dists) / Math.min.apply(null, dists) < E_RATIO_MIN) return { error: 'ratio' };
