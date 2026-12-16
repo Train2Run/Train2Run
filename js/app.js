@@ -1092,7 +1092,7 @@
       '<label class="fb-f"><span>' + esc(t('fbDur')) + '</span><input type="number" min="0" class="w-s" data-fb="dur" value="' + esc(f.dur || '') +
       '" placeholder="' + Math.round(Plan.totalMin(s)) + '"></label></div>' +
       '<input type="text" class="fb-note" data-fb="note" value="' + esc(f.note || '') + '" placeholder="' + esc(t('fbNote')) + '">' +
-      '<div class="fb-load">' + esc(a !== null ? t('fbLoad', { n: num(a) }) : t('fbNoLoad')) + '</div></div>';
+      '<div class="fb-load">' + esc(s.type === 'PPG' ? t('ppgNoLoad') : a !== null ? t('fbLoad', { n: num(a) }) : t('fbNoLoad')) + '</div></div>';
   }
   /** Feedback and check-in answers of an opened plan are saved with it. */
   function syncEntry() {
@@ -1264,7 +1264,7 @@
     var id = Track.sid(s), show = inCard || inForecast(s), h = '';
     if (inCard) {
       h += '<div class="nr-what"><span class="tag tag-' + calType(s) + '">' + esc(t('n_' + s.type)) + '</span> ' +
-        esc(Calc.fmtMinutes(s.dur) + (shortText(s) ? ' · ' + shortText(s) : '')) + '</div>' +
+        esc(Calc.fmtMinutes(Plan.runMin(s)) + (shortText(s) ? ' · ' + shortText(s) : '')) + '</div>' +
         '<button type="button" class="btn-outline nr-go nr-open" data-open="' + esc(id) + '">' + icon('eye') + '<span>' + esc(t('nrDetails')) + '</span></button>' +
         '<hr class="nr-sep">';
     }
@@ -1625,8 +1625,8 @@
   }
   /** Target weekly distance, "52 km" (older plans without it: ''). */
   function fmtKm(w) { return typeof w.km === 'number' ? num(w.km) + ' km' : ''; }
-  /** Running minutes of a session (race included; no PPG, no absorption walk). */
-  function runOf(s) { return Plan.isRun(s.type) ? s.dur : 0; }
+  /** Running minutes of a session (race included, with its warm-up and cool-down; no PPG, no absorption walk). */
+  function runOf(s) { return Plan.isRun(s.type) ? Plan.runMin(s) : 0; }
   /** Quality minutes: work at tempo intensity or harder only (tempo, X-session and race-pace reps, sprints),
    *  without warm-up, recoveries or cool-down. The race itself is not counted. */
   function workOf(s) {
@@ -2137,8 +2137,10 @@
         rows.push(['f_hr', hrRange('easy')]);
         break;
       case 'RACE':
+        if (s.around) rows.push(['f_warmup', t('raceWarm', { m: s.around.warm })]);
         rows.push(['f_main', t('mainRACE', { dist: raceName, time: Calc.fmtTime(state.plan.targetSec) })]);
         rows.push(['f_pace', t('paceRace', { p: P(s.pace.mid) })]);
+        if (s.around) rows.push(['f_cd', t('raceCool', { m: s.around.cool })]);
         break;
       case 'PPG':
         rows.push(['f_main', (s.afterRun ? t('afterRun') + ' ' : '') + t('mainPPG')]);
@@ -2146,11 +2148,12 @@
     }
     if (s.adapted) rows.push(['f_note', t('adaptedNote')]);
     if (s.adjusted) rows.push(['f_note', t(s.slowEnd ? 'adjustedSlow' : 'adjustedNote')]);
-    rows.push(['f_dur', s.walk ? t('durWalk', { t: Calc.fmtMinutes(Plan.totalMin(s)), w: s.walk }) : dur]);
+    rows.push(['f_dur', s.walk ? t('durWalk', { t: Calc.fmtMinutes(Plan.totalMin(s)), w: s.walk }) :
+      s.around ? t('durRace', { t: Calc.fmtMinutes(Plan.totalMin(s)), r: dur }) : dur]);
     // Target distance at the session's paces, warm-up, recoveries and cool-down included (not the walk)
     if (typeof s.km === 'number' && s.km > 0) rows.push(['f_km', '≈ ' + num(s.km, 1) + ' km']);
     rows.push(['f_effort', s.effort + '/10 — ' + t(s.type === 'L' ? 'effL' + Math.min(5, Math.max(4, s.effort)) : 'eff' + Math.min(10, Math.max(2, s.effort)))]);
-    rows.push(['f_load', num(s.load)]);
+    rows.push(['f_load', s.type === 'PPG' ? t('ppgNoLoad') : num(s.load)]); // F32: PPG is not running load
     return rows;
   }
 

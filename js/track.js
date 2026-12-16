@@ -19,13 +19,18 @@ var Track = (function () {
 
   function entry(fb, s) { return (fb && fb[sid(s)]) || null; }
   function isDone(fb, s) { var f = entry(fb, s); return !!(f && f.done); }
-  /** Real duration in minutes: typed value, else the planned one (with the walk of an absorption week). */
-  function realDur(fb, s) { var f = entry(fb, s), d = f && parseFloat(f.dur); return d > 0 ? d : s.dur + (s.walk || 0); }
-  /** Actual load = real duration × RPE, or null when not done or not rated. */
+  /** Real duration in minutes: typed value, else the planned one (with the walk of an absorption week, the warm-up of a race). */
+  function realDur(fb, s) { var f = entry(fb, s), d = f && parseFloat(f.dur); return d > 0 ? d : Plan.totalMin(s); }
+  /** F32: each RPE point above (below) the expected effort makes the session 25 % heavier (lighter). */
+  var RPE_STEP = 1.25;
+  /** Actual load = planned load per minute × real minutes × 1.25^(RPE − expected effort), or null when not done or
+   *  not rated. A session done as planned and rated at its target effort keeps its planned load. PPG: 0 (not running load). */
   function actualLoad(fb, s) {
     var f = entry(fb, s), r = f && parseInt(f.rpe, 10);
     if (!f || !f.done || !(r >= 1 && r <= 10)) return null;
-    return Math.round(realDur(fb, s) * r);
+    var planned = Plan.totalMin(s);
+    if (!s.load || !planned) return 0;
+    return Math.round(s.load / planned * realDur(fb, s) * Math.pow(RPE_STEP, r - Plan.effortRef(s)));
   }
 
   /** F15: planned and actual load per week, and added up over the programme. */
@@ -131,6 +136,6 @@ var Track = (function () {
   }
 
   return { sid: sid, sessions: sessions, find: find, entry: entry, isDone: isDone, realDur: realDur,
-    actualLoad: actualLoad, series: series, advice: advice, ics: ics, icsText: icsText, fold: fold, HARD: HARD,
+    actualLoad: actualLoad, RPE_STEP: RPE_STEP, series: series, advice: advice, ics: ics, icsText: icsText, fold: fold, HARD: HARD,
     checkIns: checkIns, dueCheck: dueCheck, checkResult: checkResult, levelUpFrom: levelUpFrom, CHECK_QUESTIONS: CHECK_QUESTIONS };
 })();

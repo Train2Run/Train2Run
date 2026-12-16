@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-endurance-2'; // F31: 5k / 10k specific phase by endurance profile, 2 runs = tempo + easy run; lighter X-session effort −1
+  var MODEL = '2026-12-trimp-1'; // F32: training load = TRIMP minute by minute (pace intensity, drift, duration); race warm-up; PPG out of running load
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -184,13 +184,19 @@ var Plan = (function () {
   // Target effort (RPE 1–10). Race pace = the X-session close to the race: 8 for 5k pace, 7 otherwise.
   var RACE_EFFORT = { '5k': 8, '10k': 7, half: 7, marathon: 7 };
   var EFFORT = { E: 3, L: 4, T: 6, X: 8, SPR: 4, RACE: 9, PPG: 5 };
-  var EASY_SHORT = 40, LONG_LONG = 75; // minutes
-  /** Finer target effort: easy run 2 (≤ 40′) or 3; long run 4 (≤ 75′) or 5;
+  /** F32: expected RPE of a session, continuous with its duration: easy run from 2 (≤ 32′30) to 3 (≥ 52′30), long run
+   *  from 4 (≤ 62′30) to 5 (≥ 92′30); other sessions: their target effort. The actual load compares the runner's RPE
+   *  with it (track.js), so a few more minutes never make a jump. */
+  function effortRef(s) {
+    if (s.type === 'E') return Math.min(3, Math.max(2, 2.5 + (s.dur - 42.5) / 20));
+    if (s.type === 'L') return Math.min(5, Math.max(4, 4.5 + (s.dur - 77.5) / 30));
+    return s.effort;
+  }
+  /** Finer target effort: easy run 2 (≤ 40′) or 3; long run 4 (≤ 75′) or 5 (the expected RPE, rounded);
    *  X-session 8 for the full 20 minutes uphill (20 × 1′ or 10 × 2′), 7 when lighter;
    *  F31: 5k / 10k X-session at race pace 1 lower when lighter than its table (fewer or shorter reps, fewer 300 m). */
   function effortFor(s) {
-    if (s.type === 'E') return s.dur <= EASY_SHORT ? 2 : 3;
-    if (s.type === 'L') return s.dur > LONG_LONG ? 5 : 4;
+    if (s.type === 'E' || s.type === 'L') return Math.round(effortRef(s));
     if (s.type === 'X') return s.reps * (s.repSec || 60) >= 1200 ? 8 : 7;
     if (s.type === 'RP' && s.xFull) {
       var f = s.xFull, lighter = s.reps < f.reps || s.repDist < f.dist || (s.tail ? s.tail.reps : 0) < f.tail;
@@ -206,7 +212,7 @@ var Plan = (function () {
      otherwise · assim: absorption week, run = 70 % + a walk · taper: each week after the peak = 75 % of the one before. */
   var LONG = { cap: { '5k': 75, '10k': 90, half: 120, marathon: 210 }, peakK: { '5k': 3, '10k': 3, half: 3, marathon: 4 },
     start: 60, startBeginner: 45, step: 0.10, accStep: 0.20, accMin: 10, accFrom: 50, assim: 0.7, taper: 0.75,
-    walkMin: 10, walkMax: 45, walkEffort: 2 };
+    walkMin: 10, walkMax: 45 };
   /** Shortest preparation (weeks) by distance: the plan is not built below it (app.js › validate). */
   var MIN_WEEKS = { '5k': 6, '10k': 6, half: 10, marathon: 12 };
   function floor5(x) { return Math.floor(x / 5 + 1e-9) * 5; }
@@ -400,10 +406,81 @@ var Plan = (function () {
     s.load = loadOf(s);
     return s;
   }
-  /** Session load = running minutes × effort, plus the walk of an absorption week at effort 2. */
-  function loadOf(s) { return Math.round(s.dur * s.effort + (s.walk || 0) * LONG.walkEffort); }
+  /* ---------- F32: training load (PRD › "Training load") ----------
+     Banister TRIMP, minute by minute: a minute weighs x · 0.64 · e^(1.92 x), x = the intensity of its pace as a share of
+     the VO2 reserve, (VO2 − 3.5) / (VDOT − 3.5) (≈ share of the heart-rate reserve), with the VDOT of the week's paces.
+     Warm-up, cool-down, easy and long runs: middle of the easy range. Reps: their target pace. Recoveries: between the
+     rep and easy running (the heart rate comes down with a ~1′ time constant). A continuous effort drifts towards the
+     maximum as it uses up the time the pace can be held (VDOT model: 45′ at 10k pace, 67′ at LT2), so a race reaches
+     it at the finish and a tempo hardly moves. Each minute past the 60th weighs a little more (+30 % per hour, growing).
+     Absorption walk at 5 km/h. PPG is not running load (0). */
+  var TRIMP = { k: 1.92, tau: 60, durFrom: 60, durPerHour: 0.3, walkVO2: 0.1 * 5000 / 60 };
+  var RACE_AROUND = { warm: 15, cool: 10 }; // race day: easy warm-up and cool-down (minutes)
+  var lctx = null; // paces of the week being built: { vd, xe (easy intensity) } — set by useLoadPaces
+  var tlimCache = {};
+  function useLoadPaces(pc) { lctx = { vd: pc.vdot }; lctx.xe = intensity((pc.easyFast + pc.easySlow) / 2); }
+  function intensity(paceSec) { return (Calc.vo2(60000 / paceSec) - 3.5) / (lctx.vd - 3.5); }
+  function trimpW(x) { x = Math.max(0, x); return x * 0.64 * Math.exp(TRIMP.k * x); }
+  /** Mean of trimpW while x goes linearly from a to b. */
+  function trimpMean(a, b) {
+    if (Math.abs(b - a) < 1e-9) return trimpW(a);
+    var k = TRIMP.k, F = function (x) { return Math.exp(k * x) * (x / k - 1 / (k * k)); };
+    return 0.64 * (F(b) - F(a)) / (b - a);
+  }
+  /** Minutes a pace can be held (VDOT model); Infinity at 80 % of VDOT or less. */
+  function timeLimit(paceSec) {
+    var key = lctx.vd.toFixed(3) + '|' + paceSec.toFixed(2);
+    if (tlimCache[key] !== undefined) return tlimCache[key];
+    var f = Calc.vo2(60000 / paceSec) / lctx.vd, lo = 0.1, hi = 1e5;
+    if (f <= 0.8) return (tlimCache[key] = Infinity);
+    for (var i = 0; i < 60; i++) { var m = (lo + hi) / 2; if (Calc.pctMax(m) > f) lo = m; else hi = m; }
+    return (tlimCache[key] = (lo + hi) / 2);
+  }
+  /** A continuous effort of L minutes at a pace: { w: weighted minutes, x: intensity at its end }. */
+  function effortBlock(paceSec, L) {
+    var x0 = intensity(paceSec), T = timeLimit(paceSec), up = Math.max(0, 1 - x0);
+    if (!up || !isFinite(T) || L <= 0) return { w: L * trimpW(x0), x: x0 };
+    var tr = Math.min(L, T), x1 = x0 + up * tr / T;
+    return { w: tr * trimpMean(x0, x1) + (L - tr) * trimpW(x1), x: x1 };
+  }
+  /** Mean intensity of a recovery of rec seconds after an effort ending at x. */
+  function recoveryX(x, rec) { return rec > 0 ? lctx.xe + (x - lctx.xe) * TRIMP.tau / rec * (1 - Math.exp(-rec / TRIMP.tau)) : x; }
+  /** n reps of sec seconds at a pace with rec seconds between them: { w, min, x (end of a rep) }. */
+  function repsLoad(n, sec, rec, paceSec) {
+    if (!n) return { w: 0, min: 0, x: lctx.xe };
+    var b = effortBlock(paceSec, sec / 60);
+    return { w: n * b.w + (n - 1) * rec / 60 * trimpW(recoveryX(b.x, rec)), min: (n * sec + (n - 1) * rec) / 60, x: b.x };
+  }
+  /** Session load (F32). */
+  function loadOf(s) {
+    if (s.type === 'PPG' || !lctx) return 0;
+    var w = 0, min = 0, r;
+    function add(p) { w += p.w; min += p.min; }
+    switch (s.type) {
+      case 'T': add(repsLoad(s.reps, s.repSec, s.rec, s.pace.mid)); break;
+      case 'X': add(repsLoad(s.reps, s.repSec, s.rec, s.pace.ref)); break;
+      case 'RP':
+        r = repsLoad(s.reps, s.repSec, s.rec, s.pace.mid); add(r);
+        if (s.tail) {
+          add({ w: s.rec / 60 * trimpW(recoveryX(r.x, s.rec)), min: s.rec / 60 });
+          add(repsLoad(s.tail.reps, s.tail.repSec, s.tail.rec, s.tail.pace));
+        }
+        break;
+      case 'SPR': add({ w: s.reps * s.repSec / 60 * trimpW(1), min: s.reps * s.repSec / 60 }); break;
+      case 'RACE': r = effortBlock(s.pace.mid, s.dur); add({ w: r.w, min: s.dur }); break;
+    }
+    var run = runMin(s);
+    w += Math.max(0, run - min) * trimpW(lctx.xe);
+    if (run > TRIMP.durFrom) w *= 1 + TRIMP.durPerHour * Math.pow(run - TRIMP.durFrom, 2) / (2 * 60 * run);
+    if (s.walk) w += s.walk * trimpW(TRIMP.walkVO2 / (lctx.vd - 3.5));
+    return Math.round(w);
+  }
+  /** Load of a session at given paces, outside a build (checks). */
+  function loadAt(s, pc) { var keep = lctx; useLoadPaces(pc); var l = loadOf(s); lctx = keep; return l; }
+  /** Running minutes: the session, plus the warm-up and cool-down around a race. */
+  function runMin(s) { return s.dur + (s.around ? s.around.warm + s.around.cool : 0); }
   /** Time out: running minutes plus the walk. */
-  function totalMin(s) { return s.dur + (s.walk || 0); }
+  function totalMin(s) { return runMin(s) + (s.walk || 0); }
   /** Target distance of a session (km), at its target paces: reps at rep pace (race distance for race pace),
    *  everything else (warm-up, recoveries, cool-down, easy and long runs, sprints) at the middle of the easy
    *  pace range. The absorption walk is not counted. PPG: 0. */
@@ -415,7 +492,7 @@ var Plan = (function () {
       case 'T': return work / s.pace.mid + rest / easy;
       case 'X': return work / s.pace.ref + rest / easy;
       case 'RP': return s.reps * s.repDist / 1000 + (s.tail ? s.tail.reps * s.tail.dist / 1000 : 0) + rest / easy;
-      case 'RACE': return Calc.DIST[raceKey] / 1000;
+      case 'RACE': return Calc.DIST[raceKey] / 1000 + (s.around ? (s.around.warm + s.around.cool) * 60 / easy : 0);
     }
     return 0;
   }
@@ -636,6 +713,7 @@ var Plan = (function () {
       var wStart = addDays(D, -7 * k - 6);
       var cs = confFor(iso(wStart));
       pc = pcFor(iso(wStart));
+      useLoadPaces(pc);
       var rpDay = cs.rpDay, lk = lp.byK[k] || { dur: 0 };
       var phase = k === 0 ? 'race' : k < ph.taper ? 'taper' : k < ph.taper + ph.spec ? 'specific' : 'general';
       var gi = nBlocks - 1 - k;
@@ -744,6 +822,7 @@ var Plan = (function () {
         limit: pl.dur < lp.peak ? (inp.maxWeekly && pw.total >= inp.maxWeekly - 5 ? 'time' : 'load') : '' };
     }
     plan.loadStats = loadStats(plan);
+    lctx = null;
     return plan;
   }
 
@@ -898,6 +977,7 @@ var Plan = (function () {
     }
     weeks.forEach(function (w) {
       var pc = pcOf(w);
+      useLoadPaces(pc);
       recalc(w);
       if (w.phase === 'race') return;
       var guard = 100;
@@ -980,7 +1060,7 @@ var Plan = (function () {
     setDur(s, m.total);
   }
   /** Tempo at the slow end of its range (target = slow edge). */
-  function slowEnd(s) { s.pace.mid = s.pace.slow; s.slowEnd = true; }
+  function slowEnd(s) { s.pace.mid = s.pace.slow; s.slowEnd = true; s.load = loadOf(s); } // F32: a slower pace is a lighter load
   /** list: [{ sid, tip, n }] — X: two-thirds of the hills · T: slow end of the range · RP: one rep fewer · drop: no session.
    *  n = rep count shown in the advice (the session as the runner saw it, after load control). */
   function applyAdjust(week, list) {
@@ -1007,7 +1087,7 @@ var Plan = (function () {
   function buildRaceWeek(week, D, S, inp, pc, racePace) {
     var used = {};
     used[0] = session(D, 'RACE', { dur: Math.round(inp.targetSec / 60), effort: inp.raceKey === '5k' || inp.raceKey === '10k' ? 10 : 9,
-      pace: { mid: racePace } });
+      pace: { mid: racePace }, around: { warm: RACE_AROUND.warm, cool: RACE_AROUND.cool } });
     function ok(off) {
       var date = addDays(D, -off);
       return off >= 1 && off <= 6 && !used[off] && date >= S && inp.avail[weekday(date)];
@@ -1145,7 +1225,8 @@ var Plan = (function () {
   return {
     MODEL: MODEL, LONG: LONG, MIN_WEEKS: MIN_WEEKS, longPlan: longPlan, totalMin: totalMin, sessionKm: sessionKm,
     TCAT: TCAT, TSTART: TSTART, TPEAK: TPEAK, VS_MAX: VS_MAX, TAPER_WEEKS: TAPER_WEEKS, phaseWeeks: phaseWeeks, weekCats: weekCats, tempoDays: tempoDays,
-    FORMATS: FORMATS, TEMPLATES: TEMPLATES, effortFor: effortFor, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
+    FORMATS: FORMATS, TEMPLATES: TEMPLATES, effortFor: effortFor, effortRef: effortRef, RACE_PACE: RACE_PACE, LOAD: LOAD, loadStats: loadStats,
+    TRIMP: TRIMP, RACE_AROUND: RACE_AROUND, runMin: runMin, loadAt: loadAt,
     templateKey: templateKey, prep: prep, arrange: arrange, rotations: rotations, patternIssues: patternIssues, weekAfter: weekAfter, weekPreview: weekPreview,
     isShort: isShort, X_SHORT: X_SHORT, E_RAMP: E_RAMP, RACE_PACE_X: RACE_PACE_X,
     isHilly: isHilly, hillFormat: hillFormat, HILLY_PER_KM: HILLY_PER_KM,
