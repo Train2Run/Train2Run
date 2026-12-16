@@ -8,8 +8,11 @@
     race: { name: '', date: '', distance: '10k', th: '', tm: '', ts: '', dplus: '', startDate: '', weeks: '', prepMode: '' },
     profile: { height: '', weight: '', age: '', vo2: '', t5k: '', t10k: '', thalf: '', tmarathon: '',
       d5k: '', d10k: '', dhalf: '', dmarathon: '',
-      halfCooper: '', cooper: '', hrMax: '', hrLT1: '', hrLT2: '', level: 'intermediate',
-      lrH: '', lrM: '', // longest run of the last 4 weeks (optional): sets the first long run
+      halfCooper: '', cooper: '', hrMax: '', hrLT1: '', hrLT2: '', level: 'intermediate', // level: plans made before F33
+      lrH: '', lrM: '', // longest run of the last 4 weeks: sets the first long run and the load tier (F33)
+      // F33 load tier: sex (age-grading), years of regular running (1–5), km a week now (4-week average),
+      // injury that stopped the runner ≥ 2 weeks in the last 12 months ('yes' / 'no'), tier picked ('' = the computed one)
+      sex: '', years: '', weekKm: '', injury: '', tierPick: '',
       e3: '', e12: '' }, // F31: 3′ + 12′ endurance test, metres in each (optional)
     prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [false, false, false, false, false, false, false], ppgMode: '', doubles: 0, rotation: 0 },
     plan: null, planKey: null, tab: 'plan', errors: [],
@@ -161,6 +164,43 @@
     var v = (parseFloat(state.profile.lrH) || 0) * 60 + (parseFloat(state.profile.lrM) || 0);
     return v > 0 ? v : null;
   }
+  /* ---------- F33: load tier ---------- */
+  function filled(v) { return String(v === undefined || v === null ? '' : v).trim() !== ''; }
+  function kmNum(v) { return parseFloat(String(v).replace(',', '.')); }
+  /** Current weekly running time (min): the weekly km at the runner's easy pace; null without km or result. */
+  function weekMin() {
+    var km = kmNum(state.profile.weekKm), b = best();
+    return filled(state.profile.weekKm) && km >= 0 && b ? Calc.weekMinOf(km, b.used.vdot) : null;
+  }
+  /** Tier inputs still missing (keys of the miss_* texts). */
+  function levelMissing() {
+    var p = state.profile, miss = [];
+    if (p.sex !== 'F' && p.sex !== 'M') miss.push('sex');
+    if (!(+p.years >= 1 && +p.years <= 5)) miss.push('years');
+    if (!(filled(p.weekKm) && kmNum(p.weekKm) >= 0)) miss.push('weekKm');
+    if (!filled(p.lrH) && !filled(p.lrM)) miss.push('longest');
+    if (p.injury !== 'yes' && p.injury !== 'no') miss.push('injury');
+    return miss;
+  }
+  /** The computed tier and its notes (Calc.loadTier), with eff = the tier the plan uses; null while inputs are missing. */
+  function tierInfo() {
+    var b = best(), p = state.profile;
+    if (!b || levelMissing().length) return null;
+    var ag = Calc.ageGrade(b.used.vdot, p.age, p.sex), wm = weekMin();
+    var r = Calc.loadTier({ weekMin: wm, longMin: recentLong() || 0, years: +p.years, ag: ag, injury: p.injury === 'yes' });
+    r.ag = ag; r.weekMin = wm; r.eff = Calc.pickTier(r.tier, p.tierPick);
+    return r;
+  }
+  /** The tier the plan uses: the computed one (or the runner's pick), else the level of a plan made before F33. */
+  function effTier() { var ti = tierInfo(); return ti ? ti.eff : Plan.tierOf(state.profile.level); }
+  /** Double threshold offered: tier 5, ≥ 6 h a week now, ≥ 6 runs, no recent injury (before F33: advanced). */
+  function doublesAllowed() {
+    var ti = tierInfo();
+    return ti ? Calc.doublesOk(ti.eff, ti.weekMin, state.prefs.runs, ti.injured) : !levelMissing().length ? false : state.profile.level === 'advanced';
+  }
+  /** Profile for the estimated HR thresholds: the old 3-level scale of the tier. */
+  function hrProfile() { return merge(clone(state.profile), { level: Calc.tierLevel(effTier()) }); }
+
   /** How many PPG sessions don't fit on free training days (0 if all fit). */
   function ppgShortage() {
     var free = state.prefs.days.filter(Boolean).length - state.prefs.runs;
@@ -200,11 +240,8 @@
     // F31: 5k and 10k have no option A / B, the endurance index sets the specific phase
     $('#optionField').style.display = state.prefs.runs >= 6 && !Plan.isShort(state.race.distance) ? '' : 'none';
     $('#hillyHint').textContent = Plan.isHilly(state.race.dplus, state.race.distance) ? t('hillyHint') : ''; // F22
-    $('#doublesField').style.display = state.profile.level === 'advanced' ? '' : 'none';
-    // Recent long run left empty: the default first long run of the level, in light grey
-    var lrDef = state.profile.level === 'beginner' ? Plan.LONG.startBeginner : Plan.LONG.start;
-    $('#lrH').placeholder = Math.floor(lrDef / 60);
-    $('#lrM').placeholder = Calc.pad(lrDef % 60);
+    $('#doublesField').style.display = doublesAllowed() ? '' : 'none';
+    renderTier();
     renderPPGNote();
     renderPrep();
     renderRaces();
@@ -212,6 +249,40 @@
     renderEndurance();
     renderRotPreview();
   }
+  /* ---------- F33: load tier in the form (step 2) ---------- */
+  /** "Tier 4 · Advanced", its score and notes, the ceiling / injury notes, the runner's pick, what the tier gives. */
+  function renderTier() {
+    var box = $('#tierBox'), wm = weekMin(), kmEl = $('#weekKmMin');
+    if (kmEl) kmEl.textContent = wm !== null ? t('weekKmMin', { t: Calc.fmtMinutes(Math.round(wm / 5) * 5) }) : '';
+    if (!box) return;
+    var ti = tierInfo(), miss = levelMissing(), pickF = $('#tierPickField');
+    if (!ti) {
+      box.innerHTML = '<span class="muted">' + esc(miss.length ? t('tierFill', { list: miss.map(function (k) { return t('miss_' + k); }).join(', ') }) : t('tierNeedResult')) + '</span>';
+      pickF.hidden = true;
+      return;
+    }
+    var n = ti.notes, rk = state.race.distance, tier = ti.eff;
+    var tStart = Plan.TSTART[tier];
+    if (ti.weekMin !== null) tStart = Math.min(tStart, Math.max(5, Plan.TEMPO_START_SHARE * ti.weekMin));
+    var h = '<b>' + esc(t('tierLine', { n: tier, name: t('tierName' + tier) })) + '</b>' +
+      '<br><span class="muted">' + esc(t('tierScore', { s: num(ti.score, 1), v: num(n.vol, 1), l: num(n.long, 1), y: n.years,
+        a: num(n.ag, 1), ag: Math.round(ti.ag) })) + '</span>';
+    if (ti.capped) h += '<br>' + esc(t('tierCapped'));
+    if (ti.injured) h += '<br>' + esc(t('tierInjured'));
+    if (tier > ti.tier) h += '<br><span class="warn-ink">' + esc(t('tierUp', { n: ti.tier })) + '</span>';
+    else if (tier < ti.tier) h += '<br>' + esc(t('tierDown', { n: ti.tier }));
+    h += '<br><span class="muted">' + esc(t('tierDoes', { a: Math.round(tStart), b: Plan.TPEAK[tier][rk] || Plan.TPEAK[tier]['10k'], dist: t('d' + rk).toLowerCase() })) + '</span>';
+    box.innerHTML = h;
+    pickF.hidden = false;
+    $all('#tierPick button').forEach(function (b) {
+      var v = +b.getAttribute('data-value');
+      b.classList.toggle('on', v === tier);
+      b.classList.toggle('auto', v === ti.tier);
+      b.disabled = v > ti.tier + 1;
+      b.title = t('tierName' + v) + (v === ti.tier ? ' · ' + t('tierAuto') : '');
+    });
+  }
+
   /* ---------- F31: endurance index in the form (step 2) ---------- */
   /** "Endurance index 91 · enduring profile (3′ + 12′ test)", what went wrong with the test, or how to get an index. */
   /** Where the index comes from: the test, the races, or races with some D+ (approximate). */
@@ -370,7 +441,7 @@
   /** Plan built, updated or opened: only the races filled in stay shown. */
   function resetRaces() { raceShown = {}; raceMore = false; }
   function renderFolds() {
-    var p = state.profile, n = ['age', 'weight', 'hrMax', 'hrLT1', 'hrLT2'].filter(function (k) { return String(p[k] || '').trim() !== ''; }).length;
+    var p = state.profile, n = ['weight', 'hrMax', 'hrLT1', 'hrLT2'].filter(function (k) { return String(p[k] || '').trim() !== ''; }).length;
     $('#hrFoldCount').textContent = n ? t('foldFilled', { n: n }) : t('optional');
     var m = maxWeekly();
     $('#maxFoldVal').textContent = m ? Calc.fmtMinutes(m) : t('optional');
@@ -378,7 +449,7 @@
 
   /* ---------- Creating a plan on a phone: one step per screen ---------- */
   var wizStep = 1;
-  var STEP_ERR = { errRaceDate: 1, errTarget: 1, errPrep: 1, errStartAfterRace: 1, errMinWeeks: 1, errMinWeeks5k: 1, errResult: 2, errUnrealistic: 2, errDays: 3 };
+  var STEP_ERR = { errRaceDate: 1, errTarget: 1, errPrep: 1, errStartAfterRace: 1, errMinWeeks: 1, errMinWeeks5k: 1, errResult: 2, errUnrealistic: 2, errLevelData: 2, errDays: 3 };
   var narrow = window.matchMedia ? window.matchMedia('(max-width: 960px)') : { matches: false };
   function wizardOn() { return !state.plan && narrow.matches; }
   function renderWizard() {
@@ -419,7 +490,7 @@
     if (rt && rt.date >= info.startDate && rt.date < state.race.date) done = Plan.daysBetween(Plan.toDate(info.startDate), Plan.toDate(rt.date)) / 7;
     else rt = null;
     var r = Calc.success({ raceKey: state.race.distance, targetSec: ts, dplus: state.race.dplus,
-      vdot: rt ? rt.vdot : b.used.vdot, weeks: info.weeks, weeksDone: done, runs: state.prefs.runs, level: state.profile.level,
+      vdot: rt ? rt.vdot : b.used.vdot, weeks: info.weeks, weeksDone: done, runs: state.prefs.runs, level: Calc.tierLevel(effTier()),
       refKey: rt ? rt.key : b.used.key });
     var left = Math.max(0, Math.round(info.weeks - done));
     return {
@@ -519,6 +590,8 @@
     else if (info.error) errs.push(['errStartAfterRace']);
     else if (info.weeks < (Plan.MIN_WEEKS[state.race.distance] || 0)) errs.push(minWeeksErr(info.weeks));
     if (!best()) errs.push(['errResult']);
+    var miss = levelMissing(); // F33: what the load tier needs
+    if (miss.length) errs.push(['errLevelData', { list: miss.map(function (k) { return t('miss_' + k); }).join(', ') }]);
     var nd = state.prefs.days.filter(Boolean).length;
     if (nd < state.prefs.runs) errs.push(['errDays', { n: state.prefs.runs }]);
     return errs;
@@ -635,9 +708,10 @@
       raceDate: state.race.date, startDate: info.startDate, raceKey: state.race.distance, targetSec: targetSec(),
       runs: state.prefs.runs, option: state.prefs.option, ppg: state.prefs.ppg, maxWeekly: maxWeekly(),
       avail: state.prefs.days, vdot: best().used.vdot, ppgDouble: state.prefs.ppgMode === 'double',
-      doubles: state.profile.level === 'advanced' ? +state.prefs.doubles || 0 : 0,
+      doubles: doublesAllowed() ? Math.min(Plan.DOUBLES_MAX, +state.prefs.doubles || 0) : 0,
       rotation: +state.prefs.rotation || 0,
-      level: state.profile.level, longRun: recentLong(), // long runs: first one and progression (PRD › Long runs)
+      tier: effTier(), longRun: recentLong(), // long runs: first one and progression (PRD › Long runs)
+      weeklyMin: weekMin(), // F33: week-1 tempo minutes, warning when week 1 runs far above it
       dplus: state.race.dplus,
       // F20 "one more run" and rotation changes: the weeks before `from` keep the week setup they had
       levelUps: state.journal.levelUps.concat(state.journal.rotChanges).map(function (u) {
@@ -659,7 +733,8 @@
     try {
       // A plan made before the shortest-preparation rule keeps following the current rules: that rule only
       // stops new plans (and edits) from being too short.
-      var errs = validate().filter(function (e) { return e[0] !== 'errMinWeeks' && e[0] !== 'errMinWeeks5k'; });
+      // A plan made before F33 keeps its level (Débutant 1, Intermédiaire 3, Avancé 5) until the runner fills in the tier inputs.
+      var errs = validate().filter(function (e) { return e[0] !== 'errMinWeeks' && e[0] !== 'errMinWeeks5k' && e[0] !== 'errLevelData'; });
       if (errs.length || (ppgShortage() && state.prefs.ppgMode !== 'double')) return;
       var wasSaved = isSaved();
       var plan = makePlan();
@@ -1899,6 +1974,7 @@
     plan.warnings.forEach(function (w) {
       if (w.code === 'daysRules') warns.push(t('w_daysRules', { rules: w.rules.map(function (r) { return t('rule_' + r); }).join(', ') }));
       else if (w.code === 'maxBelowTemplate') warns.push(t('w_maxBelowTemplate', { min: Calc.fmtMinutes(w.min) }));
+      else if (w.code === 'aboveCurrent') warns.push(t(w.runs > 2 ? 'w_aboveCurrent' : 'w_aboveCurrent2', { run: Calc.fmtMinutes(w.run), cur: Calc.fmtMinutes(w.cur) }));
       else warns.push(t('w_' + w.code, { n: w.week }));
     });
     if (plan.weeks.some(function (w) { return w.ppgShort; })) warns.push(t('w_ppgShort'));
@@ -2086,7 +2162,7 @@
       sessionNrHtml(s, false) + feedbackHtml(s);
   }
   function detailRows(s) {
-    var hr = Calc.heartRates(state.profile), rows = [];
+    var hr = Calc.heartRates(hrProfile()), rows = [];
     var hrNone = t('hrNone');
     function hrRange(z) { return hr ? t('hrEasy', { a: hr.zones[z][0], b: hr.zones[z][1] }) : hrNone; }
     var dur = Calc.fmtMinutes(s.dur);
@@ -2351,7 +2427,7 @@
     var b = best();
     if (!b) return '<div class="box warn">' + esc(t('errResult')) + '</div>';
     var rt = lastRetest();
-    var pc = Calc.paces(rt ? rt.vdot : b.used.vdot), hr = Calc.heartRates(state.profile);
+    var pc = Calc.paces(rt ? rt.vdot : b.used.vdot), hr = Calc.heartRates(hrProfile());
     function stat(k, pace, sub, hrVal, hrEst, paceEst) {
       return '<div class="stat"><div class="k">' + esc(k) + (paceEst ? badge(true) : '') + '</div>' +
         '<div class="v">' + pace + '<small>/km</small></div>' +
@@ -2422,6 +2498,14 @@
         set(path, seg.hasAttribute('data-num') ? +v : v);
         changed();
       });
+    });
+    // F33: the tier picked; the computed one clears the pick (so the plan follows the data when they change)
+    $('#tierPick').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-value]'), ti = tierInfo();
+      if (!b || b.disabled || !ti) return;
+      var v = +b.getAttribute('data-value');
+      state.profile.tierPick = v === ti.tier ? '' : v;
+      changed();
     });
     $('#days').addEventListener('click', function (e) {
       var b = e.target.closest('button[data-day]');

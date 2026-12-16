@@ -240,7 +240,7 @@ var Calc = (function () {
   }
 
   /* ---------- Heart rates ---------- */
-  // Estimated LT1 / LT2 heart rates, as a share of max HR, by running level
+  // Estimated LT1 / LT2 heart rates, as a share of max HR, by running level (F33: load tiers 1–2 / 3 / 4–5)
   var HR_LT = { beginner: [0.77, 0.84], intermediate: [0.80, 0.87], advanced: [0.82, 0.89] };
   function heartRates(profile) {
     var age = parseFloat(profile.age);
@@ -270,6 +270,69 @@ var Calc = (function () {
       x: [res.lt2 + 1, max]
     };
     return res;
+  }
+
+  /* ---------- F33: load tier ---------- */
+  /* Age-graded %: the 10 km age standard of the runner's age and sex ÷ the 10 km his VDOT predicts (so any
+     reference works: race of any distance, Cooper). WMA road standards, 2015 edition (Alan Jones), 10 km, in
+     seconds, every 5 years from 30 to 90, linear in between; open standard under 30, the 90-year value above.
+     Source: github.com/jbuckner/agegrader › age_grading_data.json. No age: the open standard (no age bonus). */
+  var AG_10K = {
+    M: [1603, 1618, 1663, 1730, 1803, 1882, 1968, 2063, 2169, 2326, 2574, 2970, 3640],
+    F: [1820, 1833, 1874, 1947, 2056, 2186, 2333, 2502, 2696, 2924, 3204, 3680, 4581]
+  };
+  function ageStd10k(age, sex) {
+    var t = AG_10K[sex === 'F' ? 'F' : 'M'], a = Math.max(30, Math.min(90, parseFloat(age) || 30));
+    var i = Math.min(11, Math.floor((a - 30) / 5)), f = (a - 30 - 5 * i) / 5;
+    return t[i] + (t[i + 1] - t[i]) * f;
+  }
+  /** Age-graded % (100 = the age standard) of a VDOT, or null without a VDOT or a sex. */
+  function ageGrade(vd, age, sex) {
+    if (!(vd > 0) || (sex !== 'F' && sex !== 'M')) return null;
+    return 100 * ageStd10k(age, sex) / predictSec(10000, vd);
+  }
+  /** Weekly running time (min) of a weekly distance (km), at the middle of the easy pace range. */
+  function weekMinOf(km, vd) {
+    var p = paces(vd);
+    return km * (p.easyFast + p.easySlow) / 2 / 60;
+  }
+  /* Load tier 1–5: a weighted mean of four notes (1–5, linear between the anchors, so no jump at any anchor),
+     rounded. One ceiling: under a year of regular running, tier 3 at most (twice the injury rate in the first
+     year). Injury that stopped the runner ≥ 2 weeks in the last 12 months: one tier lower.
+     Weights and anchors are judgement calls (reports/Niveau coureur et chances de réussite.md). */
+  var TIER = {
+    w: { vol: 0.30, long: 0.25, years: 0.25, ag: 0.20 },
+    a: { vol: [60, 120, 180, 270, 360], long: [30, 45, 60, 80, 100], ag: [40, 48, 56, 64, 72] },
+    firstYearMax: 3,
+    doubleTier: 5, doubleMin: 360, doubleRuns: 6 // double threshold: tier 5, ≥ 6 h a week now, ≥ 6 runs, no injury
+  };
+  function tierNote(x, a) {
+    if (!(x > a[0])) return 1;
+    for (var i = 1; i < a.length; i++) if (x <= a[i]) return i + (x - a[i - 1]) / (a[i] - a[i - 1]);
+    return a.length;
+  }
+  /** o: { weekMin, longMin, years (1: < 6 months, 2: 6–12 months, 3: 1–2 years, 4: 3–5 years, 5: 6 years +),
+   *       ag (age-graded %), injury (bool) } → { notes, score, tier, capped (first-year ceiling), injured } */
+  function loadTier(o) {
+    var n = { vol: tierNote(o.weekMin, TIER.a.vol), long: tierNote(o.longMin, TIER.a.long),
+      years: Math.max(1, Math.min(5, Math.round(o.years) || 1)), ag: tierNote(o.ag, TIER.a.ag) };
+    var score = TIER.w.vol * n.vol + TIER.w.long * n.long + TIER.w.years * n.years + TIER.w.ag * n.ag;
+    var t = Math.floor(score + 0.5 + 1e-9);
+    var capped = n.years <= 2 && t > TIER.firstYearMax;
+    if (capped) t = TIER.firstYearMax;
+    if (o.injury) t = Math.max(1, t - 1);
+    return { notes: n, score: score, tier: t, capped: capped, injured: !!o.injury };
+  }
+  /** The tier the plan uses: the computed one, or the runner's pick (lower freely, at most one above). */
+  function pickTier(auto, pick) {
+    pick = +pick;
+    return pick >= 1 && pick <= 5 ? Math.min(Math.round(pick), auto + 1) : auto;
+  }
+  /** Old 3-level scale, still used by the expected gain, the race-day spread and the estimated HR thresholds. */
+  function tierLevel(t) { return t <= 2 ? 'beginner' : t === 3 ? 'intermediate' : 'advanced'; }
+  /** Double threshold allowed: tier 5, ≥ 6 h of running a week now, ≥ 6 runs in the plan, no recent injury. */
+  function doublesOk(tier, weekMin, runs, injury) {
+    return tier >= TIER.doubleTier && weekMin >= TIER.doubleMin && runs >= TIER.doubleRuns && !injury;
   }
 
   /* ---------- Success probability ---------- */
@@ -341,6 +404,8 @@ var Calc = (function () {
     bandFor: bandFor, repPace: repPace, tempoPct: tempoPct, tempoPace: tempoPace, recoveryFor: recoveryFor, EASY: EASY,
     parseTime: parseTime, fmtPace: fmtPace, fmtTime: fmtTime, fmtMinutes: fmtMinutes, pad: pad,
     results: results, testResult: testResult, bestResult: bestResult, paces: paces, heartRates: heartRates,
+    AG_10K: AG_10K, ageGrade: ageGrade, weekMinOf: weekMinOf, TIER: TIER, tierNote: tierNote, loadTier: loadTier,
+    pickTier: pickTier, tierLevel: tierLevel, doublesOk: doublesOk,
     rawIndex: rawIndex, testIndex: testIndex, raceIndex: raceIndex, endurance: endurance, eProfile: eProfile,
     E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_HILLY_MAX: E_HILLY_MAX, E_RATIO_MIN: E_RATIO_MIN,
     gainPct: gainPct, spreadFor: spreadFor, success: success, tierFor: tierFor, phi: phi,
