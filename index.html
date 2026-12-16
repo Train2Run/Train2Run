@@ -131,6 +131,23 @@
             <button type="button" data-value="yes" data-i18n="yes"></button>
           </div>
         </div>
+        <!-- F35: room to progress (optional): runs a week now, structured plan before -->
+        <div class="field"><span class="lbl"><span data-i18n="runsNow"></span> <em class="opt" data-i18n="optional"></em></span>
+          <div class="seg" data-bind="profile.runsNow">
+            <button type="button" data-value="2" data-i18n="runsNow2"></button>
+            <button type="button" data-value="3">3</button><button type="button" data-value="4">4</button>
+            <button type="button" data-value="5">5</button><button type="button" data-value="6">6</button>
+            <button type="button" data-value="7">7</button>
+          </div>
+          <small class="hint" data-i18n="runsNowHint"></small>
+        </div>
+        <div class="field"><span class="lbl"><span data-i18n="structured"></span> <em class="opt" data-i18n="optional"></em></span>
+          <div class="seg" data-bind="profile.structured">
+            <button type="button" data-value="yes" data-i18n="yes"></button>
+            <button type="button" data-value="no" data-i18n="no"></button>
+          </div>
+          <small class="hint" data-i18n="structuredHint"></small>
+        </div>
         <label class="field"><span><span data-i18n="vo2"></span> <em class="opt" data-i18n="optional"></em></span>
           <input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
         <div class="field"><span class="lbl" data-i18n="resultsTitle"></span>

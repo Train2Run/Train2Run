@@ -15,6 +15,8 @@
       sex: '', years: '', weekKm: '', injury: '', tierPick: '',
       // F34: races already finished on each distance ('' not answered, '0', '1' = 1–2, '3' = 3 or more)
       n5k: '', n10k: '', nhalf: '', nmarathon: '',
+      // F35 room to progress (optional): runs a week now ('' = as many as the plan, 2–7), structured plan before ('' = yes, 'yes', 'no')
+      runsNow: '', structured: '',
       e3: '', e12: '' }, // F31: 3′ + 12′ endurance test, metres in each (optional)
     prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [false, false, false, false, false, false, false], ppgMode: '', doubles: 0, rotation: 0 },
     plan: null, planKey: null, tab: 'plan', errors: [],
@@ -200,8 +202,23 @@
     var ti = tierInfo();
     return ti ? Calc.doublesOk(ti.eff, ti.weekMin, state.prefs.runs, ti.injured) : !levelMissing().length ? false : state.profile.level === 'advanced';
   }
-  /** Profile for the estimated HR thresholds: the old 3-level scale of the tier. */
-  function hrProfile() { return merge(clone(state.profile), { level: Calc.tierLevel(effTier()) }); }
+  /** Age-graded % of the reference result (form), or null without a result or a sex. */
+  function refAg() { var b = best(); return b ? Calc.ageGrade(b.used.vdot, state.profile.age, state.profile.sex) : null; }
+  /** Profile for the estimated HR thresholds: the row of the age-graded % (F35), else the old 3-level scale of the tier. */
+  function hrProfile() {
+    var ag = refAg();
+    return merge(clone(state.profile), { level: ag ? Calc.hrLevel(ag) : Calc.tierLevel(effTier()) });
+  }
+  /** F35: room to progress from the reference result (age-graded %, else its VDOT), years of running, structured plan
+   *  before and runs a week now; null without a result or years (a plan made before F33 keeps its level's row). */
+  function roomInfo() {
+    var b = best(), p = state.profile;
+    if (!b) return null;
+    var ag = refAg(), r = Calc.gainRoom({ ag: ag, vdot: b.used.vdot, years: p.years, structured: p.structured,
+      runs: state.prefs.runs, runsNow: p.runsNow });
+    if (r) { r.ag = ag; r.vdot = b.used.vdot; }
+    return r;
+  }
 
   /** How many PPG sessions don't fit on free training days (0 if all fit). */
   function ppgShortage() {
@@ -524,6 +541,14 @@
       .sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
     return last ? last.index : endur().index;
   }
+  /** F35: what the expected gain rests on, e.g. "(room: 60 % age-graded, 1–2 years of running, 3 → 4 runs a week)". */
+  function roomText(room) {
+    var bits = [room.src === 'ag' ? t('roomAg', { ag: Math.round(room.ag) }) : t('roomVdot', { v: num(room.vdot, 1) }),
+      t('roomY' + Math.round(+state.profile.years))];
+    if (state.profile.structured === 'no') bits.push(t('roomNew'));
+    if (room.runsNow !== state.prefs.runs) bits.push(t('roomRuns', { a: room.runsNow, b: state.prefs.runs }));
+    return t('roomWrap', { list: bits.join(', ') });
+  }
   var probMoreOpen = false; // "See the details" in the form card stays as the runner left it
   /** F10 / F34 success chance, in parts: shown in the form (#probCard) and in the summary when following the plan.
    *  { color, main (chance + label), body (goal vs potential, tier and km, endurance index, alerts),
@@ -541,8 +566,9 @@
     if (rt) { var tr = Calc.testResult(rt.key, rt.value, rt.dplus); refDist = tr ? tr.dist : refDist; }
     var km = planKmInfo(cardPlan()), races = priorRaces();
     var planKm = km ? km.mean : filled(p.weekKm) && kmNum(p.weekKm) >= 0 ? kmNum(p.weekKm) : null;
+    var room = roomInfo();
     var r = Calc.success({ raceKey: rk, targetSec: ts, dplus: state.race.dplus, vdot: vd, weeks: info.weeks, weeksDone: done,
-      runs: state.prefs.runs, level: Calc.tierLevel(effTier()), refDist: refDist, races: races,
+      runs: state.prefs.runs, room: room, level: Calc.tierLevel(effTier()), refDist: refDist, races: races,
       ag: Calc.ageGrade(vd, p.age, p.sex), planKm: planKm, longKm: km ? km.longKm : 0 });
     var F = Calc.fmtTime, left = Math.max(0, Math.round(info.weeks - done));
     var of = r.pct <= Calc.CHANCE.min ? 'probChanceLow' : r.pct >= Calc.CHANCE.max ? 'probChanceHigh' : 'probChance';
@@ -563,7 +589,7 @@
     var more = '<p class="prob-line">' + esc(rt ? t('probRetest', { d: fmtShort(rt.date) }) : t('probToday')) + ' <b>' + F(r.today) + '</b></p>' +
       '<p class="prob-line">' + esc(t('probSafe')) + ' <b>' + F(r.safe) + '</b> · ' + esc(t('probDream')) + ' <b>' + F(r.dream) + '</b></p>' +
       '<p class="prob-line">' + esc(t('probRange', { a: F(r.range[0]), b: F(r.range[1]) })) + '</p>' +
-      '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + ' · ' +
+      '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + (room ? ' ' + esc(roomText(room)) : '') + ' · ' +
       esc(t(r.k > 1 ? 'probSpreadSlow' : 'probSpread', { s: num(r.sd * 100, 1), l: num(r.sdSlow * 100, 1) })) +
       (bias ? ' · ' + esc(bias) : '') + '</p>' +
       '<p class="note">' + esc(t('probHyp')) + '</p>';

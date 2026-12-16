@@ -240,8 +240,11 @@ var Calc = (function () {
   }
 
   /* ---------- Heart rates ---------- */
-  // Estimated LT1 / LT2 heart rates, as a share of max HR, by running level (F33: load tiers 1–2 / 3 / 4–5)
+  // Estimated LT1 / LT2 heart rates, as a share of max HR, by running level: F35 picks the row from the age-graded %
+  // (hrLevel: < 55 %, 55–69 %, ≥ 70 %); without it, from the load tier (1–2 / 3 / 4–5). Measured values come first.
   var HR_LT = { beginner: [0.77, 0.84], intermediate: [0.80, 0.87], advanced: [0.82, 0.89] };
+  var HR_AG = [55, 70];
+  function hrLevel(ag) { return ag < HR_AG[0] ? 'beginner' : ag < HR_AG[1] ? 'intermediate' : 'advanced'; }
   function heartRates(profile) {
     var age = parseFloat(profile.age);
     var est = age > 0 ? Math.round(208 - 0.7 * age) : null;
@@ -328,7 +331,7 @@ var Calc = (function () {
     pick = +pick;
     return pick >= 1 && pick <= 5 ? Math.min(Math.round(pick), auto + 1) : auto;
   }
-  /** Old 3-level scale, still used by the expected gain, the race-day spread and the estimated HR thresholds. */
+  /** Old 3-level scale: the card's tier name, and the gain and estimated HR thresholds of plans without the F35 data. */
   function tierLevel(t) { return t <= 2 ? 'beginner' : t === 3 ? 'intermediate' : 'advanced'; }
   /** Double threshold allowed: tier 5, ≥ 6 h of running a week now, ≥ 6 runs in the plan, no recent injury. */
   function doublesOk(tier, weekMin, runs, injury) {
@@ -346,6 +349,30 @@ var Calc = (function () {
     advanced: { cap: 3, tau: 6 }
   };
   var RUN_FACTOR = { 2: 0.65, 3: 0.85, 4: 1.0, 5: 1.1, 6: 1.15, 7: 1.2 };
+  /* F35 (room to progress, step 3). The gain no longer follows the load tier: what the runner can absorb is not what
+     is left to gain. cap = cap from the age-graded % (the gain in % falls as the starting level rises: Weston 2014,
+     Lock 2023; age and sex don't change it, and age-grading already removes them) × the years-of-running factor (about
+     4 years to reach one's best: Rae 2005), raised to 0.85 for a runner who never followed a structured plan (the
+     stimulus is new: Festa 2020, Vesterinen 2016). τ by years of running. Runs factor relative to the runner's habit:
+     T(plan) ÷ √T(now), 0.6–1.25, 1.0 at most from 70 % age-graded (Montero & Lundby 2017). Without a sex, the cap
+     from the VDOT (same as the age-grading for a man of open age). Values: judgement anchored on those studies
+     (reports/Niveau coureur et chances de réussite.md). Years: 1 < 6 months, 2 6–12 months, 3 1–2 years, 4 3–5, 5 6 +. */
+  var ROOM = { ag: [10.5, 0.32, 50], agCap: [1.5, 13], vd: [12, 0.36, 33], vdCap: [2.5, 13],
+    years: [1, 1, 0.85, 0.7, 0.6], tau: [10, 10, 8, 7, 6], newStimulus: 0.85, runs: [0.6, 1.25], agHigh: 70 };
+  /** o: { ag (age-graded % of the reference), vdot, years (1–5), structured ('yes' / 'no' / ''), runs (plan), runsNow (2–7 or '') }
+   *  → { cap, tau, f, base (cap before the years factor), m (years factor), src ('ag' / 'vdot'), runsNow }; null without years. */
+  function gainRoom(o) {
+    var R = ROOM, y = Math.round(+o.years);
+    if (!(y >= 1 && y <= 5)) return null;
+    var src = o.ag > 0 ? 'ag' : 'vdot', a = src === 'ag' ? R.ag : R.vd, lim = src === 'ag' ? R.agCap : R.vdCap;
+    var base = Math.max(lim[0], Math.min(lim[1], a[0] - a[1] * ((src === 'ag' ? o.ag : o.vdot) - a[2])));
+    var m = R.years[y - 1];
+    if (o.structured === 'no') m = Math.max(m, R.newStimulus);
+    var now = RUN_FACTOR[o.runsNow] ? +o.runsNow : o.runs;
+    var f = Math.max(R.runs[0], Math.min(R.runs[1], (RUN_FACTOR[o.runs] || 1) / Math.sqrt(RUN_FACTOR[now] || 1)));
+    if (o.ag >= R.agHigh) f = Math.min(1, f);
+    return { cap: base * m, tau: R.tau[y - 1], f: f, base: base, m: m, src: src, runsNow: now };
+  }
   /* F34 (honest chance). The spread no longer depends on the level: it sums, in quadrature (% of time),
      - the race-day noise by distance and experience of that distance (Hopkins & Hewson 2001, Machado 2015):
        DAY_SD[distance] = [experienced (≥ 3 races and ≥ 65 % age-graded), in between, novice (0 race or < 50 %)],
@@ -370,8 +397,10 @@ var Calc = (function () {
   }
   function phi(z) { return 0.5 * (1 + erf(z / Math.SQRT2)); }
 
+  /** Expected VDOT gain (%) after some weeks: from a gainRoom (F35), or from an old level row (plans without years of running). */
   function gainPct(level, weeks, runs) {
     if (!(weeks > 0)) return 0;
+    if (level && typeof level === 'object') return level.cap * (1 - Math.exp(-weeks / level.tau)) * level.f;
     var g = GAIN[level] || GAIN.intermediate;
     return g.cap * (1 - Math.exp(-weeks / g.tau)) * (RUN_FACTOR[runs] || 1);
   }
@@ -415,7 +444,7 @@ var Calc = (function () {
     for (var i = 0; i < TIERS.length; i++) if (pct >= TIERS[i]) return i;
     return TIERS.length - 1;
   }
-  /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, level (gain row), refDist (m) or refKey (result used for the VDOT),
+  /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, room (gainRoom, F35) or level (old gain row), refDist (m) or refKey (result used for the VDOT),
    *        races (finished on the race distance: 0 / 1 / 3), ag (age-graded %), planKm, longKm (marathon bias),
    *        weeksDone (F23: weeks already trained when the VDOT comes from a re-test; only the rest of the curve is still to gain) }
    *  → { today, projected (= median), raw (projection without bias), probability, pct (shown), tier, sd, sdSlow, bias, k,
@@ -424,7 +453,8 @@ var Calc = (function () {
     var dist = DIST[inp.raceKey], hill = hillFactor(inp.dplus, dist);
     var refDist = inp.refDist > 0 ? inp.refDist : DIST[inp.refKey] || 0;
     var done = Math.max(0, Math.min(inp.weeks, inp.weeksDone || 0));
-    var gain = Math.max(0, gainPct(inp.level, inp.weeks, inp.runs) - gainPct(inp.level, done, inp.runs));
+    var g = inp.room || inp.level;
+    var gain = Math.max(0, gainPct(g, inp.weeks, inp.runs) - gainPct(g, done, inp.runs));
     var now = predictSec(dist, inp.vdot) * hill, raw = predictSec(dist, inp.vdot * (1 + gain / 100)) * hill;
     var exp = distExp(inp.races, inp.ag);
     var parts = {
@@ -462,7 +492,7 @@ var Calc = (function () {
     pickTier: pickTier, tierLevel: tierLevel, doublesOk: doublesOk,
     rawIndex: rawIndex, testIndex: testIndex, raceIndex: raceIndex, endurance: endurance, eProfile: eProfile,
     E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_HILLY_MAX: E_HILLY_MAX, E_RATIO_MIN: E_RATIO_MIN,
-    gainPct: gainPct, success: success, tierFor: tierFor, phi: phi,
+    gainPct: gainPct, gainRoom: gainRoom, ROOM: ROOM, hrLevel: hrLevel, success: success, tierFor: tierFor, phi: phi,
     DAY_SD: DAY_SD, CHANCE: CHANCE, distExp: distExp, daySd: daySd, chanceBias: chanceBias, tpCdf: tpCdf, shownPct: shownPct,
     GAIN: GAIN, RUN_FACTOR: RUN_FACTOR
   };
