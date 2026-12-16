@@ -13,6 +13,8 @@
       // F33 load tier: sex (age-grading), years of regular running (1–5), km a week now (4-week average),
       // injury that stopped the runner ≥ 2 weeks in the last 12 months ('yes' / 'no'), tier picked ('' = the computed one)
       sex: '', years: '', weekKm: '', injury: '', tierPick: '',
+      // F34: races already finished on each distance ('' not answered, '0', '1' = 1–2, '3' = 3 or more)
+      n5k: '', n10k: '', nhalf: '', nmarathon: '',
       e3: '', e12: '' }, // F31: 3′ + 12′ endurance test, metres in each (optional)
     prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [false, false, false, false, false, false, false], ppgMode: '', doubles: 0, rotation: 0 },
     plan: null, planKey: null, tab: 'plan', errors: [],
@@ -230,6 +232,9 @@
     });
   }
   function renderControls() {
+    // F34: "How many marathons have you finished?" — one answer per distance, asked for the race distance
+    $('#prior').setAttribute('data-bind', 'profile.n' + state.race.distance);
+    $('#priorLbl').textContent = t('priorQ_' + state.race.distance);
     $all('.seg[data-bind]').forEach(function (seg) {
       var v = String(get(seg.getAttribute('data-bind')));
       $all('[data-bind="' + seg.getAttribute('data-bind') + '"] button').forEach(function (b) {
@@ -478,8 +483,51 @@
     if (state.errors.length) { $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     wizGo(wizStep + 1);
   }
-  /** F10 success probability, in parts: shown in the form (#probCard) and in the summary when following the plan.
-   *  { color, main (pct + label), body (steps, targets, note), msg (when it can't be computed) } */
+  /* ---------- F34: the chance card ---------- */
+  /** Races already finished on the race distance (0 / 1 = 1–2 / 3 = 3 or more): the runner's answer, else 1–2 when
+   *  a time on that distance is entered, else 0 (the careful default). */
+  function priorRaces() {
+    var k = state.race.distance, v = String(state.profile['n' + k]);
+    if (v === '0' || v === '1' || v === '3') return +v;
+    return filled(state.profile['t' + k]) ? 1 : 0;
+  }
+  var preview = { key: '', plan: null };
+  /** The plan the card describes: the plan followed, else the plan the form would build (built in the background,
+   *  on the reference days while too few days are picked; null when it can't be built). */
+  function cardPlan() {
+    if (following()) return state.plan;
+    try {
+      var inp = planInput();
+      if (inp.avail.filter(Boolean).length < inp.runs) inp.avail = [true, true, true, true, true, true, true];
+      var key = JSON.stringify(inp);
+      if (key !== preview.key) { var p = Plan.build(inp); preview = { key: key, plan: p && !p.error ? p : null }; }
+      return preview.plan;
+    } catch (e) { return null; }
+  }
+  /** Weekly km of a plan: full weeks before race week (min, max), mean of W-10…W-3 (marathon bias), longest long run. */
+  function planKmInfo(plan) {
+    if (!plan || !plan.weeks) return null;
+    var full = plan.weeks.filter(function (w) { return w.phase !== 'race' && w.firstDay === w.start && w.km > 0; });
+    if (!full.length) return null;
+    var kms = full.map(function (w) { return w.km; }), mid = full.filter(function (w) { return w.k >= 3 && w.k <= 10; });
+    if (!mid.length) mid = full;
+    var longKm = 0;
+    plan.weeks.forEach(function (w) { w.sessions.forEach(function (s) { if (s.type === 'L' && s.km > longKm) longKm = s.km; }); });
+    return { min: Math.min.apply(null, kms), max: Math.max.apply(null, kms), longKm: longKm,
+      mean: mid.reduce(function (a, w) { return a + w.km; }, 0) / mid.length };
+  }
+  /** The tier the card shows: computed (or picked), or the level of a plan made before F33; null while inputs are missing. */
+  function cardTier() { return tierInfo() ? effTier() : state.plan && levelMissing().length ? effTier() : null; }
+  /** Endurance index: the latest 3′ + 12′ test done during the plan, else the form's. */
+  function cardIndex() {
+    var last = state.journal.etests.filter(function (x) { return x.date <= todayIso(); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : 1; }).pop();
+    return last ? last.index : endur().index;
+  }
+  var probMoreOpen = false; // "See the details" in the form card stays as the runner left it
+  /** F10 / F34 success chance, in parts: shown in the form (#probCard) and in the summary when following the plan.
+   *  { color, main (chance + label), body (goal vs potential, tier and km, endurance index, alerts),
+   *    more (today, safe and dream targets, range, gain, spread, assumptions), foot, msg (when it can't be computed) } */
   function probView() {
     var info = prepInfo(), ts = targetSec(), b = best();
     if (!state.race.date || !ts || !info || info.error || !b) return { color: '', msg: '<p class="muted">' + esc(t('probFill')) + '</p>' };
@@ -489,28 +537,48 @@
     var rt = lastRetest(), done = 0;
     if (rt && rt.date >= info.startDate && rt.date < state.race.date) done = Plan.daysBetween(Plan.toDate(info.startDate), Plan.toDate(rt.date)) / 7;
     else rt = null;
-    var r = Calc.success({ raceKey: state.race.distance, targetSec: ts, dplus: state.race.dplus,
-      vdot: rt ? rt.vdot : b.used.vdot, weeks: info.weeks, weeksDone: done, runs: state.prefs.runs, level: Calc.tierLevel(effTier()),
-      refKey: rt ? rt.key : b.used.key });
-    var left = Math.max(0, Math.round(info.weeks - done));
+    var p = state.profile, rk = state.race.distance, vd = rt ? rt.vdot : b.used.vdot, refDist = b.used.dist;
+    if (rt) { var tr = Calc.testResult(rt.key, rt.value, rt.dplus); refDist = tr ? tr.dist : refDist; }
+    var km = planKmInfo(cardPlan()), races = priorRaces();
+    var planKm = km ? km.mean : filled(p.weekKm) && kmNum(p.weekKm) >= 0 ? kmNum(p.weekKm) : null;
+    var r = Calc.success({ raceKey: rk, targetSec: ts, dplus: state.race.dplus, vdot: vd, weeks: info.weeks, weeksDone: done,
+      runs: state.prefs.runs, level: Calc.tierLevel(effTier()), refDist: refDist, races: races,
+      ag: Calc.ageGrade(vd, p.age, p.sex), planKm: planKm, longKm: km ? km.longKm : 0 });
+    var F = Calc.fmtTime, left = Math.max(0, Math.round(info.weeks - done));
+    var of = r.pct <= Calc.CHANCE.min ? 'probChanceLow' : r.pct >= Calc.CHANCE.max ? 'probChanceHigh' : 'probChance';
+    var body = '<p class="prob-line">' + esc(t('probGoal')) + ' <b>' + F(ts) + '</b> · ' + esc(t('probAfter', { n: left })) + ' <b>' + F(r.projected) + '</b></p>';
+    var tier = cardTier();
+    if (tier) body += '<p class="prob-line">' + esc(t('tierLine', { n: tier, name: t('tierName' + tier) })) +
+      (km ? ' · ' + esc(t('probKm', { a: Math.round(km.min), b: Math.round(km.max) })) : '') + '</p>';
+    var e = cardIndex();
+    if (e !== null && e !== undefined) body += '<p class="prob-line">' + esc(t('eLine', { i: e, p: t('eProf_' + Calc.eProfile(e)) })) + '</p>';
+    else if (Plan.isShort(rk)) body += '<p class="prob-line muted">' + esc(t('probNoIndex')) + '</p>';
+    // Alerts: a goal beyond the estimated margin; a marathon on little weekly volume (Rasmussen 2013)
+    if (r.pct <= 10) body += '<div class="box warn small prob-alert">' + esc(t('probLowAlert', { m: F(r.projected) })) +
+      (following() ? '' : ' <button type="button" class="link" data-action="aim" data-sec="' + Math.round(r.projected) + '">' + esc(t('probAim', { m: F(r.projected) })) + '</button>') + '</div>';
+    if (rk === 'marathon' && filled(p.weekKm) && kmNum(p.weekKm) < 30) body += '<div class="box warn small prob-alert">' + esc(t('probMarLow')) + '</div>';
+    var bias = '';
+    if (r.bias && rk === 'marathon') bias = t(races > 0 ? 'probBiasMar' : 'probBiasMarFirst', { b: num(r.bias * 100), kmp: planKm ? t('probBiasKm', { km: Math.round(planKm) }) : '' });
+    else if (r.bias) bias = t('probBiasHalf', { b: num(r.bias * 100) });
+    var more = '<p class="prob-line">' + esc(rt ? t('probRetest', { d: fmtShort(rt.date) }) : t('probToday')) + ' <b>' + F(r.today) + '</b></p>' +
+      '<p class="prob-line">' + esc(t('probSafe')) + ' <b>' + F(r.safe) + '</b> · ' + esc(t('probDream')) + ' <b>' + F(r.dream) + '</b></p>' +
+      '<p class="prob-line">' + esc(t('probRange', { a: F(r.range[0]), b: F(r.range[1]) })) + '</p>' +
+      '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + ' · ' +
+      esc(t(r.k > 1 ? 'probSpreadSlow' : 'probSpread', { s: num(r.sd * 100, 1), l: num(r.sdSlow * 100, 1) })) +
+      (bias ? ' · ' + esc(bias) : '') + '</p>' +
+      '<p class="note">' + esc(t('probHyp')) + '</p>';
     return {
       color: r.tier <= 1 ? 'green' : r.tier <= 3 ? 'orange' : 'red',
-      main: '<div class="prob-pct">' + r.pct + '%</div><div class="prob-label">' + esc(t('tier' + r.tier)) + '</div>',
-      body: '<div class="prob-steps"><span>' + esc(rt ? t('probRetest', { d: fmtShort(rt.date) }) : t('probToday')) + ' <b>' + Calc.fmtTime(r.today) + '</b></span><span class="arrow">→</span>' +
-        '<span>' + esc(t('probAfter', { n: left })) + ' <b>' + Calc.fmtTime(r.projected) + '</b></span><span class="arrow">→</span>' +
-        '<span>' + esc(t('probGoal')) + ' <b>' + Calc.fmtTime(ts) + '</b></span></div>' +
-        '<div class="prob-targets"><span>' + esc(t('probSafe')) + ' <b>' + Calc.fmtTime(r.safe) + '</b></span>' +
-        '<span>' + esc(t('probDream')) + ' <b>' + Calc.fmtTime(r.dream) + '</b></span></div>' +
-        '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + ' · ' +
-        esc(t('probSpread', { s: num(r.sd * 100, 1) })) +
-        (r.bias ? ' · ' + esc(t('probMarBias', { b: num(r.bias * 100) })) : '') +
-        ' · ' + esc(t('probNote')) + '</p>'
+      main: '<div class="prob-pct">' + esc(t('probPct', { p: r.pct })) + ' <small>' + esc(t(of)) + '</small></div>' +
+        '<div class="prob-label">' + esc(t('tier' + r.tier)) + '</div>',
+      body: body, more: more, foot: '<p class="note prob-foot">' + esc(t('probNote')) + '</p>'
     };
   }
   function renderProb() {
     var v = probView(), el = $('#probCard');
     el.className = 'card prob' + (v.color ? ' t-' + v.color : '');
-    el.innerHTML = '<h3>' + esc(t('probTitle')) + '</h3>' + (v.msg || '<div class="prob-main">' + v.main + '</div>' + v.body);
+    el.innerHTML = '<h3>' + esc(t('probTitle')) + '</h3>' + (v.msg || '<div class="prob-main">' + v.main + '</div>' + v.body +
+      '<details class="prob-more"' + (probMoreOpen ? ' open' : '') + '><summary>' + esc(t('probMore')) + '</summary>' + v.more + '</details>' + v.foot);
     renderFollow();
   }
 
@@ -535,7 +603,8 @@
       '<div class="fw-act"><button type="button" class="btn-outline small" data-action="edit">' + esc(t('editPlan')) + '</button>' +
       '<button type="button" class="btn-clear small" data-action="plans">' + esc(t('myPlans')) + ' (' + state.saved.length + ')</button></div></div>' +
       (v.main
-        ? '<details class="prob fw-prob t-' + v.color + '"><summary><span class="prob-main">' + v.main + '</span><span class="fw-more">' + esc(t('followChances')) + '</span></summary>' + v.body + '</details>'
+        ? '<details class="prob fw-prob t-' + v.color + '"><summary><span class="prob-main">' + v.main + '</span><span class="fw-more">' + esc(t('followChances')) + '</span></summary>' +
+          v.body + '<div class="prob-more-flat">' + v.more + '</div>' + v.foot + '</details>'
         : '');
   }
   /** Form or summary, and the form's buttons: "Build my plan" first, then "Update my plan" + "Cancel". */
@@ -2543,6 +2612,19 @@
       state.prefs.ppgMode = '';
       changed();
     });
+    // F34: chance card — "Aim for 3:53:27" (chance of 10 % or less) and its folded details
+    $('#probCard').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-action="aim"]');
+      if (!b) return;
+      var s = +b.getAttribute('data-sec');
+      if (!(s > 0)) return;
+      state.race.th = String(Math.floor(s / 3600)); state.race.tm = String(Math.floor(s % 3600 / 60)); state.race.ts = String(s % 60);
+      fillInputs();
+      changed();
+    });
+    $('#probCard').addEventListener('toggle', function (e) {
+      if (e.target.classList && e.target.classList.contains('prob-more')) probMoreOpen = e.target.open;
+    }, true);
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       var m = $('#result .more-menu');

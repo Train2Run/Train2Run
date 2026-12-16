@@ -45,6 +45,15 @@
             <button type="button" data-value="marathon" data-i18n="dmarathon"></button>
           </div>
         </div>
+        <!-- F34: experience of the race distance (sets the race-day margin of the chance); its data-bind follows the distance -->
+        <div class="field"><span class="lbl"><span id="priorLbl"></span> <em class="opt" data-i18n="optional"></em></span>
+          <div class="seg" id="prior" data-bind="profile.n10k">
+            <button type="button" data-value="0">0</button>
+            <button type="button" data-value="1" data-i18n="prior1"></button>
+            <button type="button" data-value="3" data-i18n="prior3"></button>
+          </div>
+          <small class="hint" data-i18n="priorHint"></small>
+        </div>
         <div class="row">
           <label class="field"><span data-i18n="raceDate"></span>
             <input type="date" data-bind="race.date"></label>

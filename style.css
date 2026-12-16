@@ -104,11 +104,16 @@ input:disabled { background: var(--grey-soft); color: var(--muted); }
 .prob.t-green { border-color: var(--green-line); }
 .prob.t-orange { border-color: var(--orange-line); background: var(--orange-soft); }
 .prob.t-red { border-color: var(--red-line); background: var(--red-soft); }
-.prob-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 6px; font-size: 0.85rem; }
-.prob-steps b { font-size: 1rem; }
-.prob-steps .arrow { color: var(--muted); }
-.prob-targets { display: flex; gap: 16px; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted); }
-.prob-targets b { color: var(--ink); }
+/* F34: the chance card — chance + label, goal vs potential, tier and km, endurance index, details folded */
+.prob-pct { white-space: nowrap; margin-right: 4px; }
+.prob-pct small { display: block; font-size: 0.78rem; font-weight: 700; margin-top: 3px; white-space: nowrap; }
+.prob-line { margin: 6px 0 0; font-size: 0.88rem; }
+.prob-line b { font-size: 0.98rem; }
+.prob .prob-line.muted { font-size: 0.82rem; margin-top: 6px; }
+.prob-alert { margin: 8px 0 0; }
+.prob-more { margin-top: 8px; }
+.prob-more > summary { cursor: pointer; font-size: 0.82rem; font-weight: 700; color: var(--green-dark); width: max-content; }
+.prob-more-flat { margin-top: 8px; padding-top: 2px; border-top: 1px solid var(--line); }
 .prob .note { font-size: 0.75rem; color: var(--muted); margin: 6px 0 0; }
 
 /* Result panel */

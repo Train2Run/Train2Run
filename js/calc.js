@@ -346,14 +346,21 @@ var Calc = (function () {
     advanced: { cap: 3, tau: 6 }
   };
   var RUN_FACTOR = { 2: 0.65, 3: 0.85, 4: 1.0, 5: 1.1, 6: 1.15, 7: 1.2 };
-  /* Race-day spread (SD, % of time) by distance, for a typical amateur (Hopkins & Hewson 2001, Machado 2015,
-     Vickers & Vertosick 2016), × level: race-to-race variability is larger for less experienced runners. */
-  var SPREAD = { '5k': 0.025, '10k': 0.03, half: 0.035, marathon: 0.05 };
-  var SPREAD_LEVEL = { beginner: 1.3, intermediate: 1.0, advanced: 0.7 };
-  /* Marathon predicted from 10 km or shorter is optimistic (Riegel ≈ 10 min too fast in median): +3 %. */
-  var MARATHON_BIAS = 0.03;
-  var SHORT_REF = { '5k': 1, '10k': 1, halfCooper: 1, cooper: 1 };
-  var Z75 = 0.6744897501960817;
+  /* F34 (honest chance). The spread no longer depends on the level: it sums, in quadrature (% of time),
+     - the race-day noise by distance and experience of that distance (Hopkins & Hewson 2001, Machado 2015):
+       DAY_SD[distance] = [experienced (≥ 3 races and ≥ 65 % age-graded), in between, novice (0 race or < 50 %)],
+       a first marathon 6.4 %;
+     - the jump from the reference distance to the race: 1.5 % × |ln(race ÷ reference)|;
+     - the expected gain: half of the time it saves, at least 0.85 %.
+     Marathon: the prediction is optimistic (Vickers & Vertosick 2016) and its error leans slow (the wall,
+     Smyth 2021). The median is the projection × e^b, b by the planned volume (mean km of W-10…W-3); the slow side
+     of the spread is k × the fast side (two-piece normal, log scale). Values: judgement anchored on those studies. */
+  var DAY_SD = { '5k': [1.5, 2.5, 3.5], '10k': [1.5, 2.0, 2.5], half: [2.4, 3.0, 3.9], marathon: [3.0, 4.0, 6.0] };
+  var CHANCE = { firstMarathonSd: 6.4, projSd: 1.5, gainShare: 0.5, gainMin: 0.85,
+    agNovice: 50, agExpert: 65, racesExpert: 3,
+    marKm: [45, 70], marLongKm: 30, marBias: [0.06, 0.04, 0.02], marK: [1.5, 1.3, 1.3], refMarK: 1.3,
+    firstBias: 0.02, firstK: 1.5, maxBias: 0.08, halfBias: 0.01, halfKm: 30, halfRefMax: 5000,
+    safe: 0.8, range: [0.1, 0.9], step: 5, min: 5, max: 95 };
 
   function erf(x) {
     var s = x < 0 ? -1 : 1; x = Math.abs(x);
@@ -368,33 +375,80 @@ var Calc = (function () {
     var g = GAIN[level] || GAIN.intermediate;
     return g.cap * (1 - Math.exp(-weeks / g.tau)) * (RUN_FACTOR[runs] || 1);
   }
-  function spreadFor(raceKey, level) {
-    return (SPREAD[raceKey] || 0.03) * (SPREAD_LEVEL[level] || 1);
+  /** Experience of the race distance: 0 experienced, 1 in between, 2 novice. races: finished on that distance (0 / 1 / 3 = 3 or more). */
+  function distExp(races, ag) {
+    var n = +races || 0, a = ag > 0 ? ag : null;
+    if (n === 0 || (a !== null && a < CHANCE.agNovice)) return 2;
+    return n >= CHANCE.racesExpert && a !== null && a >= CHANCE.agExpert ? 0 : 1;
   }
+  /** Race-day noise (%, fast side) for a distance and an experience (distExp); a first marathon 6.4 %. */
+  function daySd(raceKey, exp, races) {
+    if (raceKey === 'marathon' && !(+races > 0)) return CHANCE.firstMarathonSd;
+    return (DAY_SD[raceKey] || DAY_SD['10k'])[exp];
+  }
+  /** Median bias b and slow-side factor k. o: { raceKey, refDist (m), races, planKm (mean km of W-10…W-3), longKm (longest long run) } */
+  function chanceBias(o) {
+    var C = CHANCE, km = o.planKm > 0 ? o.planKm : 0;
+    if (o.raceKey === 'marathon') {
+      if (o.refDist >= 42000) return { b: 0, k: C.refMarK };                // from a recent marathon
+      var i = km >= C.marKm[1] && o.longKm >= C.marLongKm ? 2 : km >= C.marKm[0] ? 1 : 0;
+      var b = C.marBias[i], k = C.marK[i];
+      if (!(+o.races > 0)) { b = Math.min(C.maxBias, b + C.firstBias); k = C.firstK; } // first marathon
+      return { b: b, k: k };
+    }
+    if (o.raceKey === 'half' && o.refDist > 0 && o.refDist <= C.halfRefMax && km < C.halfKm) return { b: C.halfBias, k: 1 };
+    return { b: 0, k: 1 };
+  }
+  /** Two-piece normal (log scale): mode 0, SD s on the fast side, k × s on the slow side. */
+  function tpCdf(y, s, k) {
+    return y <= 0 ? 2 / (1 + k) * phi(y / s) : 1 / (1 + k) + 2 * k / (1 + k) * (phi(y / (k * s)) - 0.5);
+  }
+  function tpInv(q, s, k) {
+    var lo = -2, hi = 2;
+    for (var i = 0; i < 80; i++) { var m = (lo + hi) / 2; if (tpCdf(m, s, k) < q) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  /** The probability rounded to 5 % and kept within 5–95 % (finer would be false precision). */
+  function shownPct(p) { var C = CHANCE; return Math.max(C.min, Math.min(C.max, Math.round(p * 100 / C.step) * C.step)); }
   var TIERS = [95, 75, 50, 25, 10, 0];
   function tierFor(pct) {
     for (var i = 0; i < TIERS.length; i++) if (pct >= TIERS[i]) return i;
     return TIERS.length - 1;
   }
-  /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, level, refKey (result used for the VDOT),
-   *        weeksDone (F23: weeks already trained when the VDOT comes from a re-test; only the rest of the curve is still to gain) } */
+  /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, level (gain row), refDist (m) or refKey (result used for the VDOT),
+   *        races (finished on the race distance: 0 / 1 / 3), ag (age-graded %), planKm, longKm (marathon bias),
+   *        weeksDone (F23: weeks already trained when the VDOT comes from a re-test; only the rest of the curve is still to gain) }
+   *  → { today, projected (= median), raw (projection without bias), probability, pct (shown), tier, sd, sdSlow, bias, k,
+   *      safe (80 % chance), dream (50 %), range [10 %, 90 %], exp, parts { day, proj, gain } } */
   function success(inp) {
     var dist = DIST[inp.raceKey], hill = hillFactor(inp.dplus, dist);
-    var bias = inp.raceKey === 'marathon' && SHORT_REF[inp.refKey] ? MARATHON_BIAS : 0;
-    var today = predictSec(dist, inp.vdot) * hill * (1 + bias);
+    var refDist = inp.refDist > 0 ? inp.refDist : DIST[inp.refKey] || 0;
     var done = Math.max(0, Math.min(inp.weeks, inp.weeksDone || 0));
     var gain = Math.max(0, gainPct(inp.level, inp.weeks, inp.runs) - gainPct(inp.level, done, inp.runs));
-    var projected = predictSec(dist, inp.vdot * (1 + gain / 100)) * hill * (1 + bias);
-    var sd = spreadFor(inp.raceKey, inp.level);
-    var gap = (inp.targetSec - projected) / projected;
-    var p = phi(gap / sd);
-    var pct = Math.max(0, Math.min(100, Math.round(p * 100)));
-    return {
-      today: today, gain: gain, projected: projected, probability: p, pct: pct,
-      tier: tierFor(pct), sd: sd, bias: bias,
-      safe: projected * (1 + sd * Z75),
-      dream: projected
+    var now = predictSec(dist, inp.vdot) * hill, raw = predictSec(dist, inp.vdot * (1 + gain / 100)) * hill;
+    var exp = distExp(inp.races, inp.ag);
+    var parts = {
+      day: daySd(inp.raceKey, exp, inp.races),
+      proj: refDist > 0 ? CHANCE.projSd * Math.abs(Math.log(dist / refDist)) : 0,
+      gain: Math.max(CHANCE.gainShare * 100 * (1 - raw / now), CHANCE.gainMin)
     };
+    var s = Math.sqrt(parts.day * parts.day + parts.proj * parts.proj + parts.gain * parts.gain) / 100;
+    var bk = chanceBias({ raceKey: inp.raceKey, refDist: refDist, races: inp.races, planKm: inp.planKm, longKm: inp.longKm });
+    // The mode sits below the median when the slow side is wider: shift it so that the median stays at e^b.
+    var m = bk.b - (bk.k > 1 ? bk.k * tpInvStd(0.5 + (bk.k - 1) / (4 * bk.k)) : 0) * s;
+    function at(q) { return raw * Math.exp(m + tpInv(q, s, bk.k)); }
+    var p = tpCdf(Math.log(inp.targetSec / raw) - m, s, bk.k), pct = shownPct(p);
+    return {
+      today: now * Math.exp(bk.b), gain: gain, projected: raw * Math.exp(bk.b), raw: raw, probability: p, pct: pct,
+      tier: tierFor(pct), sd: s, sdSlow: s * bk.k, bias: bk.b, k: bk.k, exp: exp, parts: parts,
+      safe: at(CHANCE.safe), dream: raw * Math.exp(bk.b), range: [at(CHANCE.range[0]), at(CHANCE.range[1])]
+    };
+  }
+  /** Inverse of the standard normal CDF (bisection; only used for the tail shift). */
+  function tpInvStd(q) {
+    var lo = -8, hi = 8;
+    for (var i = 0; i < 80; i++) { var m = (lo + hi) / 2; if (phi(m) < q) lo = m; else hi = m; }
+    return (lo + hi) / 2;
   }
 
   return {
@@ -408,7 +462,8 @@ var Calc = (function () {
     pickTier: pickTier, tierLevel: tierLevel, doublesOk: doublesOk,
     rawIndex: rawIndex, testIndex: testIndex, raceIndex: raceIndex, endurance: endurance, eProfile: eProfile,
     E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_HILLY_MAX: E_HILLY_MAX, E_RATIO_MIN: E_RATIO_MIN,
-    gainPct: gainPct, spreadFor: spreadFor, success: success, tierFor: tierFor, phi: phi,
-    GAIN: GAIN, RUN_FACTOR: RUN_FACTOR, MARATHON_BIAS: MARATHON_BIAS
+    gainPct: gainPct, success: success, tierFor: tierFor, phi: phi,
+    DAY_SD: DAY_SD, CHANCE: CHANCE, distExp: distExp, daySd: daySd, chanceBias: chanceBias, tpCdf: tpCdf, shownPct: shownPct,
+    GAIN: GAIN, RUN_FACTOR: RUN_FACTOR
   };
 })();
