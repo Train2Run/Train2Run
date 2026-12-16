@@ -143,13 +143,20 @@ var Calc = (function () {
     else { p['t' + key] = value; p['d' + key] = dplus; }
     return results(p)[0] || null;
   }
-  /** The result closest in distance to the target race. */
+  /** The reference results (2026-12, "same paces whatever the goal"). Pool: the races, or the half-Cooper / Cooper tests
+   *  only when no race is entered (a 6–12 min effort overstates the thresholds of a less enduring runner).
+   *  → { used: the highest VDOT (paces, HR, age-graded %: the runner today, the same for every goal),
+   *      near: the result closest in distance to the target race (the chance: it predicts that race best), all } */
   function bestResult(profile, raceKey) {
     var all = results(profile);
     if (!all.length) return null;
-    var target = DIST[raceKey] || 10000, best = all[0];
-    all.forEach(function (r) { if (Math.abs(r.dist - target) < Math.abs(best.dist - target)) best = r; });
-    return { used: best, all: all };
+    var races = all.filter(function (r) { return r.key !== 'halfCooper' && r.key !== 'cooper'; });
+    var pool = races.length ? races : all, target = DIST[raceKey] || 10000, used = pool[0], near = pool[0];
+    pool.forEach(function (r) {
+      if (r.vdot > used.vdot) used = r;
+      if (Math.abs(r.dist - target) < Math.abs(near.dist - target)) near = r;
+    });
+    return { used: used, near: near, all: all };
   }
 
   /* ---------- F31: endurance index ---------- */

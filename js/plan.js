@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-tier-1'; // F33: 5 load tiers (tempo minutes, X-sessions, first long run), week-1 tempo ≤ 10 % of the current volume, double threshold 1 day
+  var MODEL = '2026-12-pace-1'; // paces from the best VDOT whatever the goal (Cooper tests only without a race); before: F33 load tiers ('2026-12-tier-1')
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };

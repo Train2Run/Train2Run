@@ -148,7 +148,7 @@
     var ts = targetSec(), b = best();
     if (!ts || !b) return null;
     var dist = Calc.DIST[state.race.distance];
-    var today = Calc.predictSec(dist, b.used.vdot) * Calc.hillFactor(state.race.dplus, dist);
+    var today = Calc.predictSec(dist, b.near.vdot) * Calc.hillFactor(state.race.dplus, dist);
     var ratio = ts / today;
     return ratio > 2 || ratio < 0.5 ? today : null;
   }
@@ -562,7 +562,8 @@
     var rt = lastRetest(), done = 0;
     if (rt && rt.date >= info.startDate && rt.date < state.race.date) done = Plan.daysBetween(Plan.toDate(info.startDate), Plan.toDate(rt.date)) / 7;
     else rt = null;
-    var p = state.profile, rk = state.race.distance, vd = rt ? rt.vdot : b.used.vdot, refDist = b.used.dist;
+    // The chance starts from the result closest to the race (it predicts it best); the paces from the best VDOT.
+    var p = state.profile, rk = state.race.distance, vd = rt ? rt.vdot : b.near.vdot, refDist = b.near.dist;
     if (rt) { var tr = Calc.testResult(rt.key, rt.value, rt.dplus); refDist = tr ? tr.dist : refDist; }
     var km = planKmInfo(cardPlan()), races = priorRaces();
     var planKm = km ? km.mean : filled(p.weekKm) && kmNum(p.weekKm) >= 0 ? kmNum(p.weekKm) : null;
@@ -586,7 +587,8 @@
     var bias = '';
     if (r.bias && rk === 'marathon') bias = t(races > 0 ? 'probBiasMar' : 'probBiasMarFirst', { b: num(r.bias * 100), kmp: planKm ? t('probBiasKm', { km: Math.round(planKm) }) : '' });
     else if (r.bias) bias = t('probBiasHalf', { b: num(r.bias * 100) });
-    var more = '<p class="prob-line">' + esc(rt ? t('probRetest', { d: fmtShort(rt.date) }) : t('probToday')) + ' <b>' + F(r.today) + '</b></p>' +
+    var todayLbl = rt ? t('probRetest', { d: fmtShort(rt.date) }) : b.near !== b.used ? t('probTodayFrom', { r: t('r' + b.near.key) }) : t('probToday');
+    var more = '<p class="prob-line">' + esc(todayLbl) + ' <b>' + F(r.today) + '</b></p>' +
       '<p class="prob-line">' + esc(t('probSafe')) + ' <b>' + F(r.safe) + '</b> · ' + esc(t('probDream')) + ' <b>' + F(r.dream) + '</b></p>' +
       '<p class="prob-line">' + esc(t('probRange', { a: F(r.range[0]), b: F(r.range[1]) })) + '</p>' +
       '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + (room ? ' ' + esc(roomText(room)) : '') + ' · ' +
@@ -2542,6 +2544,7 @@
     var others = b.all.filter(function (x) { return x !== used; });
     if (others.length) h += ' · ' + esc(t('otherResults')) + ': ' + others.map(function (x) { return esc(t('r' + x.key)) + ' → ' + num(x.vdot, 1); }).join(', ');
     h += '</p>';
+    if (others.length) h += '<p class="muted small">' + esc(t(b.near !== used ? 'bestRuleNear' : 'bestRule', { r: t('r' + b.near.key) })) + '</p>';
     if (parseFloat(state.profile.vo2) > 0) h += '<p class="muted">' + esc(t('vo2Note', { v: state.profile.vo2 })) + '</p>';
     if (hr && hr.warning) h += '<div class="box warn">' + esc(t('hrWarning')) + '</div>';
     if (hr) h += '<p class="muted">' + esc(t('maxHr')) + ': <b>' + hr.max + ' bpm</b>' + badge(hr.maxEst) + '</p>';
