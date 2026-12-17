@@ -2096,6 +2096,17 @@
       : '';
   }
 
+  /** F36: how the plan starts near the current weekly time (shorter easy runs, a quality session or a run fewer). */
+  function rampHtml(plan) {
+    var r = plan.ramp;
+    if (!r || r.cur === null) return '';
+    var parts = [], w1 = plan.weeks.filter(function (w) { return w.phase !== 'race'; })[0];
+    if (r.eStart < r.eDefault) parts.push(t('rampE', { e: Calc.fmtMinutes(r.eStart), d: Calc.fmtMinutes(r.eDefault) }));
+    if (r.q) parts.push(t(r.qBack ? 'rampQ' : 'rampQAll', { w: r.qBack }));
+    if (r.runs) parts.push(t(r.runsBack ? 'rampRuns' : 'rampRunsAll', { n: w1 ? w1.runs : plan.runs - 1, w: r.runsBack }));
+    if (!parts.length) return '';
+    return '<div class="box info">' + esc(t('rampIntro', { cur: Calc.fmtMinutes(r.cur), list: parts.join(t('rampSep')) })) + '</div>';
+  }
   /** Top of the Plan tab, the same in Month and List: title, week pattern, warnings, load check. */
   function planHeadHtml(plan) {
     var total = plan.weeks.reduce(function (a, w) { return a + w.total; }, 0);
@@ -2115,6 +2126,7 @@
     var issues = (plan.issues || []).filter(function (i) { return i.code !== 'overMax'; });
     if (issues.length) warns.push(t('qualityWarn', { list: issues.map(function (i) { return t('q_' + i.code, { n: i.week }); }).join(', ') }));
     warns.forEach(function (w) { h += '<div class="box warn">' + esc(w) + '</div>'; });
+    h += rampHtml(plan);
     if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) h += '<div class="box ok">' + esc(t('hillyPlan')) + '</div>';
     h += enduranceBoxHtml(plan);
     // Long runs: peak below the advised one for the distance, or faster rises to reach it (PRD › Long runs)
@@ -2180,7 +2192,7 @@
     if (!p.days.some(Boolean)) { el.hidden = true; el.innerHTML = ''; return; }
     el.hidden = false;
     var v = Plan.weekPreview({ runs: p.runs, option: p.option, avail: p.days, rotation: +p.rotation || 0, ppg: p.ppg,
-      ppgDouble: p.ppgMode === 'double', dplus: state.race.dplus, raceKey: state.race.distance });
+      ppgDouble: p.ppgMode === 'double', dplus: state.race.dplus, raceKey: state.race.distance, tier: effTier() });
     var h = '<div class="rot-head"><strong>' + esc(t('rotTitle')) + '</strong></div>';
     if (v.error) { rotCount = 1; el.innerHTML = h + '<p class="muted small">' + esc(t('errDays', { n: v.need || p.runs })) + '</p>'; return; }
     rotCount = v.count;
@@ -2249,6 +2261,7 @@
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
+      (w.qBack ? '<span class="pill pill-up">' + esc(t('wkQBack', { n: w.qBack })) + '</span>' : '') +
       '<span class="stats" title="' + esc(t('withPpg', { d: Calc.fmtMinutes(w.total) })) + '">' +
       esc(t('runWeek', { d: Calc.fmtMinutes(weekRun(w).run) })) + ' · ' + esc(t('qualMin', { d: Calc.fmtMinutes(Math.round(weekRun(w).work)) })) + ' (' + weekRun(w).pct + ' %)' +
       (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
