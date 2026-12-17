@@ -2102,7 +2102,6 @@
     if (!r || r.cur === null) return '';
     var parts = [], w1 = plan.weeks.filter(function (w) { return w.phase !== 'race'; })[0];
     if (r.eStart < r.eDefault) parts.push(t('rampE', { e: Calc.fmtMinutes(r.eStart), d: Calc.fmtMinutes(r.eDefault) }));
-    if (r.q) parts.push(t(r.qBack ? 'rampQ' : 'rampQAll', { w: r.qBack }));
     if (r.runs) parts.push(t(r.runsBack ? 'rampRuns' : 'rampRunsAll', { n: w1 ? w1.runs : plan.runs - 1, w: r.runsBack }));
     if (!parts.length) return '';
     return '<div class="box info">' + esc(t('rampIntro', { cur: Calc.fmtMinutes(r.cur), list: parts.join(t('rampSep')) })) + '</div>';
@@ -2261,7 +2260,6 @@
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
-      (w.qBack ? '<span class="pill pill-up">' + esc(t('wkQBack', { n: w.qBack })) + '</span>' : '') +
       '<span class="stats" title="' + esc(t('withPpg', { d: Calc.fmtMinutes(w.total) })) + '">' +
       esc(t('runWeek', { d: Calc.fmtMinutes(weekRun(w).run) })) + ' · ' + esc(t('qualMin', { d: Calc.fmtMinutes(Math.round(weekRun(w).work)) })) + ' (' + weekRun(w).pct + ' %)' +
       (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
