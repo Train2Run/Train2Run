@@ -128,7 +128,8 @@ var Calc = (function () {
       var dplus = Math.max(0, parseFloat(profile['d' + k]) || 0);
       if (s) {
         var flat = s / hillFactor(dplus, DIST[k]);
-        out.push({ key: k, dist: DIST[k], dplus: dplus, sec: s, flatSec: flat, vdot: vdot(DIST[k], flat / 60) });
+        out.push({ key: k, dist: DIST[k], dplus: dplus, sec: s, flatSec: flat, vdot: vdot(DIST[k], flat / 60),
+          month: String(profile['m' + k] || '') }); // month of the race ('YYYY-MM', 'old' = older, '' = not said)
       }
     });
     var hc = parseFloat(profile.halfCooper), c = parseFloat(profile.cooper);
@@ -146,17 +147,20 @@ var Calc = (function () {
   /** The reference results (2026-12, "same paces whatever the goal"). Pool: the races, or the half-Cooper / Cooper tests
    *  only when no race is entered (a 6–12 min effort overstates the thresholds of a less enduring runner).
    *  → { used: the highest VDOT (paces, HR, age-graded %: the runner today, the same for every goal),
-   *      near: the result closest in distance to the target race (the chance: it predicts that race best), all } */
-  function bestResult(profile, raceKey) {
+   *      near: the result closest in distance to the target race (the chance: it predicts that race best), all,
+   *      skipped: races over 6 months old left out of `used` because a more recent race is entered (decided 2026-12-17;
+   *      a race whose month isn't said counts as recent; with only old races, the best of them still sets the paces) } */
+  function bestResult(profile, raceKey, today) {
     var all = results(profile);
     if (!all.length) return null;
     var races = all.filter(function (r) { return r.key !== 'halfCooper' && r.key !== 'cooper'; });
-    var pool = races.length ? races : all, target = DIST[raceKey] || 10000, used = pool[0], near = pool[0];
-    pool.forEach(function (r) {
-      if (r.vdot > used.vdot) used = r;
-      if (Math.abs(r.dist - target) < Math.abs(near.dist - target)) near = r;
-    });
-    return { used: used, near: near, all: all };
+    var pool = races.length ? races : all, target = DIST[raceKey] || 10000, near = pool[0];
+    var old = function (r) { var m = monthsAgo(r.month, today || new Date().toISOString().slice(0, 10)); return m !== null && m > MULTI.oldAlert; };
+    var recent = races.filter(function (r) { return !old(r); });
+    var paceable = races.length && recent.length ? recent : pool, used = paceable[0];
+    paceable.forEach(function (r) { if (r.vdot > used.vdot) used = r; });
+    pool.forEach(function (r) { if (Math.abs(r.dist - target) < Math.abs(near.dist - target)) near = r; });
+    return { used: used, near: near, all: all, skipped: paceable === recent ? races.filter(old) : [] };
   }
 
   /* ---------- F31: endurance index ---------- */
@@ -453,6 +457,7 @@ var Calc = (function () {
   }
   /** inp: { raceKey, targetSec, dplus, vdot, weeks, runs, room (gainRoom, F35) or level (old gain row), refDist (m) or refKey (result used for the VDOT),
    *        races (finished on the race distance: 0 / 1 / 3), ag (age-graded %), planKm, longKm (marathon bias),
+   *        projSd, refSd, mixSd (from chanceRef: distance jump, age of the races, disagreement; % of time),
    *        weeksDone (F23: weeks already trained when the VDOT comes from a re-test; only the rest of the curve is still to gain) }
    *  → { today, projected (= median), raw (projection without bias), probability, pct (shown), tier, sd, sdSlow, bias, k,
    *      safe (80 % chance), dream (50 %), range [10 %, 90 %], exp, parts { day, proj, gain } } */
@@ -466,10 +471,12 @@ var Calc = (function () {
     var exp = distExp(inp.races, inp.ag);
     var parts = {
       day: daySd(inp.raceKey, exp, inp.races),
-      proj: refDist > 0 ? CHANCE.projSd * Math.abs(Math.log(dist / refDist)) : 0,
-      gain: Math.max(CHANCE.gainShare * 100 * (1 - raw / now), CHANCE.gainMin)
+      proj: inp.projSd >= 0 ? inp.projSd : refDist > 0 ? CHANCE.projSd * Math.abs(Math.log(dist / refDist)) : 0,
+      gain: Math.max(CHANCE.gainShare * 100 * (1 - raw / now), CHANCE.gainMin),
+      ref: inp.refSd > 0 ? inp.refSd : 0,   // age of the races (chanceRef)
+      mix: inp.mixSd > 0 ? inp.mixSd : 0    // races that disagree with the typical slope (chanceRef)
     };
-    var s = Math.sqrt(parts.day * parts.day + parts.proj * parts.proj + parts.gain * parts.gain) / 100;
+    var s = Math.sqrt(parts.day * parts.day + parts.proj * parts.proj + parts.gain * parts.gain + parts.ref * parts.ref + parts.mix * parts.mix) / 100;
     var bk = chanceBias({ raceKey: inp.raceKey, refDist: refDist, races: inp.races, planKm: inp.planKm, longKm: inp.longKm });
     // The mode sits below the median when the slow side is wider: shift it so that the median stays at e^b.
     var m = bk.b - (bk.k > 1 ? bk.k * tpInvStd(0.5 + (bk.k - 1) / (4 * bk.k)) : 0) * s;
@@ -480,6 +487,68 @@ var Calc = (function () {
       tier: tierFor(pct), sd: s, sdSlow: s * bk.k, bias: bk.b, k: bk.k, exp: exp, parts: parts,
       safe: at(CHANCE.safe), dream: raw * Math.exp(bk.b), range: [at(CHANCE.range[0]), at(CHANCE.range[1])]
     };
+  }
+  /* Chance from several races (2026-12). Two races or more on different distances show how the runner slows as the
+     distance grows (the slope of the endurance index, Blythe & Király 2016; two races predict a marathon better than
+     one, Vickers & Vertosick 2016). With two races the slope is uncertain (2–3 % of race-day noise on each moves it by
+     about ±0.05), so it is mixed with the typical VDOT slope: own share λ = τ² ÷ (τ² + its variance), τ = 0.04
+     (≈ 0.4 for a 10k + a half, ≈ 0.7 for a 5k + a half, more with 3 races; less when a race is old). The prediction
+     follows the line through the races' weighted centre (weights 1 ÷ (race-day noise² + age²), least squares in log)
+     with the mixed slope: a race that disagrees is read partly as a good or a bad day. Spread: the jump × 0.5 when the goal lies between the races, × 0.8 beyond; + half of
+     the gap between the runner's own slope and the typical one (alert over 6 %); + the age of the races: 0.5 % a month
+     after 2 months, 3 % at most (older than the list: 24 months). Values: judgement anchored on those studies. */
+  var MULTI = { tau: 0.04, day: { '5k': 2.5, '10k': 2.0, half: 3.0, marathon: 4.0 }, interp: 0.5, extrap: 0.8,
+    mixShare: 0.5, alert: 0.06, refFree: 2, refPerMonth: 0.5, refMax: 3, oldMonths: 24, oldAlert: 6 };
+  /** Whole months from a race month ('YYYY-MM', or 'old') to today (ISO date); null when not said. */
+  function monthsAgo(m, today) {
+    if (m === 'old') return MULTI.oldMonths;
+    var a = /^(\d{4})-(\d{2})/.exec(m || ''), b = /^(\d{4})-(\d{2})/.exec(today || '');
+    return a && b ? Math.max(0, (b[1] - a[1]) * 12 + (b[2] - a[2])) : null;
+  }
+  /** Extra spread (% of time) for a race that many months old: 0 up to 2 months, then 0.5 % a month, 3 % at most. */
+  function refSd(months) { return months === null || months === undefined ? 0 : Math.min(MULTI.refMax, MULTI.refPerMonth * Math.max(0, months - MULTI.refFree)); }
+  function isRace(r) { return RESULT_KEYS.indexOf(r.key) >= 0; }
+  /** The chance's starting point. all: results (Calc.results), raceKey, today (ISO).
+   *  → { sec (flat time today on the race distance), vdot (its VDOT), refDist, near, used (results in the estimate), n,
+   *      interp, lambda, kp (own slope), gap (own ÷ typical prediction − 1), alert, old (every race over 6 months),
+   *      parts { proj, ref, mix } (% of time) }, or null without a result. */
+  function chanceRef(all, raceKey, today) {
+    if (!all || !all.length) return null;
+    var D = DIST[raceKey] || 10000, races = all.filter(isRace), pool = races.length ? races : all, near = pool[0];
+    pool.forEach(function (r) { if (Math.abs(r.dist - D) < Math.abs(near.dist - D)) near = r; });
+    function age(r) { return refSd(monthsAgo(r.month, today)); }
+    function jump(r) { return CHANCE.projSd * Math.abs(Math.log(D / r.dist)); }
+    var nm = monthsAgo(near.month, today);
+    var out = { sec: predictSec(D, near.vdot), vdot: near.vdot, refDist: near.dist, near: near, used: [near], n: 1, interp: false,
+      lambda: 0, kp: null, gap: 0, alert: false, old: nm !== null && nm > MULTI.oldAlert, parts: { proj: jump(near), ref: age(near), mix: 0 } };
+    var el = races.filter(function (r) { return r.dplus / (r.dist / 1000) < E_HILLY_MAX; });
+    if (el.length < 2 || el.indexOf(near) < 0) return out;
+    // Weighted least squares of ln(time) on ln(distance): the runner's own slope and its variance
+    var pts = el.map(function (r) {
+      var day = MULTI.day[r.key], ref = age(r);
+      return { r: r, x: Math.log(r.dist), y: Math.log(r.flatSec), w: 1 / ((day * day + ref * ref) * 1e-4), day: day, ref: ref };
+    });
+    var sw = 0, sx = 0, sy = 0;
+    pts.forEach(function (p) { sw += p.w; sx += p.w * p.x; sy += p.w * p.y; });
+    var mx = sx / sw, my = sy / sw, sxx = 0, sxy = 0;
+    pts.forEach(function (p) { sxx += p.w * (p.x - mx) * (p.x - mx); sxy += p.w * (p.x - mx) * (p.y - my); });
+    if (!(sxx > 0)) return out;
+    var kp = sxy / sxx, lambda = MULTI.tau * MULTI.tau / (MULTI.tau * MULTI.tau + 1 / sxx);
+    // The line through the weighted centre of the races, with the mixed slope (the typical one: the VDOT curve of a
+    // runner who would run that centre point, from there to the goal)
+    var dm = Math.exp(mx), vm = vdot(dm, Math.exp(my) / 60), xD = Math.log(D);
+    var kt = Math.abs(xD - mx) > 1e-9 ? Math.log(predictSec(D, vm) / predictSec(dm, vm)) / (xD - mx) : 1;
+    var sL = my + (lambda * kp + (1 - lambda) * kt) * (xD - mx), sR = 0, sw2 = 0;
+    pts.forEach(function (p) { sR += p.w * p.ref; sw2 += p.w; });
+    sR /= sw2;
+    var dists = el.map(function (r) { return r.dist; }), lo = Math.min.apply(null, dists), hi = Math.max.apply(null, dists);
+    var interp = D >= lo && D <= hi;
+    var own = near.flatSec * Math.pow(D / near.dist, kp), typ = predictSec(D, near.vdot), gap = own / typ - 1;
+    var sec = Math.exp(sL), months = el.map(function (r) { return monthsAgo(r.month, today); });
+    return { sec: sec, vdot: vdot(D, sec / 60), refDist: near.dist, near: near, used: el, n: el.length, interp: interp,
+      lambda: lambda, kp: kp, gap: gap, alert: Math.abs(gap) > MULTI.alert,
+      old: months.every(function (m) { return m !== null && m > MULTI.oldAlert; }),
+      parts: { proj: (interp ? MULTI.interp : MULTI.extrap) * jump(near), ref: sR, mix: MULTI.mixShare * 100 * Math.abs(Math.log(own / typ)) } };
   }
   /** Inverse of the standard normal CDF (bisection; only used for the tail shift). */
   function tpInvStd(q) {
@@ -499,6 +568,7 @@ var Calc = (function () {
     pickTier: pickTier, tierLevel: tierLevel, doublesOk: doublesOk,
     rawIndex: rawIndex, testIndex: testIndex, raceIndex: raceIndex, endurance: endurance, eProfile: eProfile,
     E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_HILLY_MAX: E_HILLY_MAX, E_RATIO_MIN: E_RATIO_MIN,
+    chanceRef: chanceRef, MULTI: MULTI, monthsAgo: monthsAgo, refSd: refSd,
     gainPct: gainPct, gainRoom: gainRoom, ROOM: ROOM, hrLevel: hrLevel, success: success, tierFor: tierFor, phi: phi,
     DAY_SD: DAY_SD, CHANCE: CHANCE, distExp: distExp, daySd: daySd, chanceBias: chanceBias, tpCdf: tpCdf, shownPct: shownPct,
     GAIN: GAIN, RUN_FACTOR: RUN_FACTOR

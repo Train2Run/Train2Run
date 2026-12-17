@@ -44,6 +44,10 @@ input[type=text], input[type=number], input[type=date] {
   padding: 7px 9px; min-height: 36px; width: 100%;
 }
 input:focus { outline: 2px solid var(--green-line); border-color: var(--green); }
+/* Month of a recent race: same look as the time and D+ fields */
+select.month-sel { border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white);
+  padding: 7px 6px; min-height: 36px; font: inherit; color: var(--ink); width: 130px; }
+select.month-sel:focus { outline: 2px solid var(--green-line); border-color: var(--green); }
 /* Example values in empty fields: lighter than the hints, so they never look already filled in */
 input::placeholder, textarea::placeholder { color: #c2c2ca; opacity: 1; }
 input:disabled { background: var(--grey-soft); color: var(--muted); }

@@ -17,6 +17,8 @@
       n5k: '', n10k: '', nhalf: '', nmarathon: '',
       // F35 room to progress (optional): runs a week now ('' = as many as the plan, 2–7), structured plan before ('' = yes, 'yes', 'no')
       runsNow: '', structured: '',
+      // Month of each race ('' = not said: counts as recent, 'YYYY-MM', 'old' = older than the list): the chance's spread
+      m5k: '', m10k: '', mhalf: '', mmarathon: '',
       e3: '', e12: '' }, // F31: 3′ + 12′ endurance test, metres in each (optional)
     prefs: { runs: 4, option: 'A', ppg: 1, maxH: '5', maxM: '0', days: [false, false, false, false, false, false, false], ppgMode: '', doubles: 0, rotation: 0 },
     plan: null, planKey: null, tab: 'plan', errors: [],
@@ -152,7 +154,7 @@
     var ratio = ts / today;
     return ratio > 2 || ratio < 0.5 ? today : null;
   }
-  function best() { return Calc.bestResult(state.profile, state.race.distance); }
+  function best() { return Calc.bestResult(state.profile, state.race.distance, todayIso()); }
   /** F23: the latest re-test of the current plan, or null. */
   function lastRetest() {
     var r = state.journal.retests.slice().sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
@@ -242,13 +244,36 @@
   }
 
   /* ---------- left panel ---------- */
+  /** Month of each race: "not said", this month and the 12 before, "older"; a saved month outside the list is kept. */
+  var monthsKey = '';
+  function fillMonths() {
+    var now = todayIso(), key = state.lang + now.slice(0, 7);
+    var y = +now.slice(0, 4), m = +now.slice(5, 7), list = [];
+    for (var i = 0; i <= 12; i++) {
+      var mm = m - i, yy = y; while (mm < 1) { mm += 12; yy--; }
+      list.push(yy + '-' + (mm < 10 ? '0' : '') + mm);
+    }
+    function lbl(v) { return new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, 15).toLocaleDateString(state.lang === 'fr' ? 'fr-FR' : 'en-GB', { month: 'short', year: 'numeric' }); }
+    $all('select.month-sel').forEach(function (sel) {
+      var v = String(get(sel.getAttribute('data-bind')) || ''), extra = v && v !== 'old' && list.indexOf(v) < 0 ? [v] : [];
+      if (monthsKey !== key || extra.length || sel.options.length === 0) {
+        sel.innerHTML = '<option value="">' + esc(t('monthNone')) + '</option>' +
+          list.concat(extra).map(function (x) { return '<option value="' + x + '">' + esc(lbl(x)) + '</option>'; }).join('') +
+          '<option value="old">' + esc(t('monthOld')) + '</option>';
+      }
+      sel.value = v;
+    });
+    monthsKey = key;
+  }
   function fillInputs() {
+    fillMonths();
     $all('input[data-bind]').forEach(function (el) {
       var v = get(el.getAttribute('data-bind'));
       el.value = v === undefined || v === null ? '' : v;
     });
   }
   function renderControls() {
+    fillMonths(); // race months: labels follow the language
     // F34: "How many marathons have you finished?" — one answer per distance, asked for the race distance
     $('#prior').setAttribute('data-bind', 'profile.n' + state.race.distance);
     $('#priorLbl').textContent = t('priorQ_' + state.race.distance);
@@ -450,8 +475,8 @@
     if (k === racePick) return;
     var p = state.profile, old = racePick;
     if (raceFilled(old)) {
-      p['t' + k] = p['t' + old]; p['d' + k] = p['d' + old];
-      p['t' + old] = ''; p['d' + old] = '';
+      p['t' + k] = p['t' + old]; p['d' + k] = p['d' + old]; p['m' + k] = p['m' + old];
+      p['t' + old] = ''; p['d' + old] = ''; p['m' + old] = '';
     }
     delete raceShown[old];
     racePick = k;
@@ -562,15 +587,18 @@
     var rt = lastRetest(), done = 0;
     if (rt && rt.date >= info.startDate && rt.date < state.race.date) done = Plan.daysBetween(Plan.toDate(info.startDate), Plan.toDate(rt.date)) / 7;
     else rt = null;
-    // The chance starts from the result closest to the race (it predicts it best); the paces from the best VDOT.
-    var p = state.profile, rk = state.race.distance, vd = rt ? rt.vdot : b.near.vdot, refDist = b.near.dist;
+    // The chance starts from the races (the closest one, or the line through two or more with the runner's own
+    // slope, their months widening the spread: Calc.chanceRef); the paces from the best VDOT. A re-test replaces them.
+    var p = state.profile, rk = state.race.distance, cr = rt ? null : Calc.chanceRef(b.all, rk, todayIso());
+    var vd = rt ? rt.vdot : cr.vdot, refDist = rt ? b.near.dist : cr.refDist;
     if (rt) { var tr = Calc.testResult(rt.key, rt.value, rt.dplus); refDist = tr ? tr.dist : refDist; }
     var km = planKmInfo(cardPlan()), races = priorRaces();
     var planKm = km ? km.mean : filled(p.weekKm) && kmNum(p.weekKm) >= 0 ? kmNum(p.weekKm) : null;
     var room = roomInfo();
     var r = Calc.success({ raceKey: rk, targetSec: ts, dplus: state.race.dplus, vdot: vd, weeks: info.weeks, weeksDone: done,
       runs: state.prefs.runs, room: room, level: Calc.tierLevel(effTier()), refDist: refDist, races: races,
-      ag: Calc.ageGrade(vd, p.age, p.sex), planKm: planKm, longKm: km ? km.longKm : 0 });
+      ag: Calc.ageGrade(vd, p.age, p.sex), planKm: planKm, longKm: km ? km.longKm : 0,
+      projSd: cr ? cr.parts.proj : undefined, refSd: cr ? cr.parts.ref : 0, mixSd: cr ? cr.parts.mix : 0 });
     var F = Calc.fmtTime, left = Math.max(0, Math.round(info.weeks - done));
     var of = r.pct <= Calc.CHANCE.min ? 'probChanceLow' : r.pct >= Calc.CHANCE.max ? 'probChanceHigh' : 'probChance';
     var body = '<p class="prob-line">' + esc(t('probGoal')) + ' <b>' + F(ts) + '</b> · ' + esc(t('probAfter', { n: left })) + ' <b>' + F(r.projected) + '</b></p>';
@@ -584,16 +612,25 @@
     if (r.pct <= 10) body += '<div class="box warn small prob-alert">' + esc(t('probLowAlert', { m: F(r.projected) })) +
       (following() ? '' : ' <button type="button" class="link" data-action="aim" data-sec="' + Math.round(r.projected) + '">' + esc(t('probAim', { m: F(r.projected) })) + '</button>') + '</div>';
     if (rk === 'marathon' && filled(p.weekKm) && kmNum(p.weekKm) < 30) body += '<div class="box warn small prob-alert">' + esc(t('probMarLow')) + '</div>';
+    // Races that disagree (own slope over 6 % from the typical one); races all over 6 months old
+    if (cr && cr.alert) body += '<div class="box warn small prob-alert">' + esc(t('probClash', { g: num(Math.round(Math.abs(cr.gap) * 100)) })) + '</div>';
+    if (cr && cr.old) body += '<div class="box warn small prob-alert">' + esc(t('probOld')) + '</div>';
     var bias = '';
     if (r.bias && rk === 'marathon') bias = t(races > 0 ? 'probBiasMar' : 'probBiasMarFirst', { b: num(r.bias * 100), kmp: planKm ? t('probBiasKm', { km: Math.round(planKm) }) : '' });
     else if (r.bias) bias = t('probBiasHalf', { b: num(r.bias * 100) });
-    var todayLbl = rt ? t('probRetest', { d: fmtShort(rt.date) }) : b.near !== b.used ? t('probTodayFrom', { r: t('r' + b.near.key) }) : t('probToday');
+    var todayLbl = rt ? t('probRetest', { d: fmtShort(rt.date) }) : cr.n >= 2 ? t('probTodayFromN', { n: cr.n }) :
+      b.near !== b.used ? t('probTodayFrom', { r: t('r' + b.near.key) }) : t('probToday');
+    // How the races were read: own slope share; their age
+    var multi = '';
+    if (cr && cr.n >= 2) multi += t('probMulti', { list: cr.used.map(function (x) { return t('r' + x.key); }).join(', '), l: Math.round(cr.lambda * 100) });
+    if (cr && cr.parts.ref > 0) multi += (multi ? ' · ' : '') + t('probAge', { s: num(cr.parts.ref, 1) });
     var more = '<p class="prob-line">' + esc(todayLbl) + ' <b>' + F(r.today) + '</b></p>' +
       '<p class="prob-line">' + esc(t('probSafe')) + ' <b>' + F(r.safe) + '</b> · ' + esc(t('probDream')) + ' <b>' + F(r.dream) + '</b></p>' +
       '<p class="prob-line">' + esc(t('probRange', { a: F(r.range[0]), b: F(r.range[1]) })) + '</p>' +
       '<p class="note">' + esc(t('probGain', { g: num(r.gain, 1) })) + (room ? ' ' + esc(roomText(room)) : '') + ' · ' +
       esc(t(r.k > 1 ? 'probSpreadSlow' : 'probSpread', { s: num(r.sd * 100, 1), l: num(r.sdSlow * 100, 1) })) +
       (bias ? ' · ' + esc(bias) : '') + '</p>' +
+      (multi ? '<p class="note">' + esc(multi) + '</p>' : '') +
       '<p class="note">' + esc(t('probHyp')) + '</p>';
     return {
       color: r.tier <= 1 ? 'green' : r.tier <= 3 ? 'orange' : 'red',
@@ -2544,7 +2581,10 @@
     var others = b.all.filter(function (x) { return x !== used; });
     if (others.length) h += ' · ' + esc(t('otherResults')) + ': ' + others.map(function (x) { return esc(t('r' + x.key)) + ' → ' + num(x.vdot, 1); }).join(', ');
     h += '</p>';
-    if (others.length) h += '<p class="muted small">' + esc(t(b.near !== used ? 'bestRuleNear' : 'bestRule', { r: t('r' + b.near.key) })) + '</p>';
+    var crP = Calc.chanceRef(b.all, state.race.distance, todayIso());
+    if (others.length) h += '<p class="muted small">' + esc(t(crP && crP.n >= 2 ? 'bestRuleMulti' : b.near !== used ? 'bestRuleNear' : 'bestRule',
+      { r: t('r' + b.near.key), n: crP ? crP.n : 1 })) + '</p>';
+    if (b.skipped.length) h += '<p class="muted small">' + esc(t('bestSkipped', { list: b.skipped.map(function (x) { return t('r' + x.key); }).join(', ') })) + '</p>';
     if (parseFloat(state.profile.vo2) > 0) h += '<p class="muted">' + esc(t('vo2Note', { v: state.profile.vo2 })) + '</p>';
     if (hr && hr.warning) h += '<div class="box warn">' + esc(t('hrWarning')) + '</div>';
     if (hr) h += '<p class="muted">' + esc(t('maxHr')) + ': <b>' + hr.max + ' bpm</b>' + badge(hr.maxEst) + '</p>';
@@ -2586,6 +2626,9 @@
   function bind() {
     $all('input[data-bind]').forEach(function (el) {
       el.addEventListener('input', function () { set(el.getAttribute('data-bind'), el.value); changed(); });
+    });
+    $all('select[data-bind]').forEach(function (el) {
+      el.addEventListener('change', function () { set(el.getAttribute('data-bind'), el.value); changed(); });
     });
     $all('.seg[data-bind]').forEach(function (seg) {
       seg.addEventListener('click', function (e) {
