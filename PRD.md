@@ -641,11 +641,14 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
     - step 2: age, runs a week now, structured plan before, VO2max, endurance index (3′ + 12′ test), heart rate and Fuel2Run;
     - step 3: PPG, option A / B, double-threshold days, max weekly time.
   - **"?" help:** each fixed help line under a question folds behind a "?" next to it (a tap shows it, another hides it). Help lines written by the app (≈ time a week, PPG, D+ of a hilly race…) stay in view. Shorter questions; the details moved into their help line.
-- **F40 "Your plan at a glance" (decided 2026-12-25):** the tier (F33), the chance (F34), the week pattern (F19) and week 1 used to be in three places of the form; one card above "Build my plan" now shows them, one line each:
+- **F40 "Your plan at a glance" (decided 2026-12-25):** the tier (F33), the chance (F34) and the week pattern (F19) used to be in three places of the form; one card above "Build my plan" now shows them, one line each, in this order:
+  - Chances "70 % chance" · details (the chance card without the tier and the endurance index, which have their own line: goal and potential, alerts, then "See the details");
   - Tier "Tier 3 · Intermediate" · change (opens the tier details and the 1–5 pick);
-  - Chances "70 % chance" · details (the whole chance card);
-  - Week "Tue Tempo · Wed Easy · …" · see (the week grid and "Another rotation");
-  - Week 1 "3 h 35 of running (114 % of your current volume)". Above 130 % (F33), the warning shows here, before building.
+  - Km a week "34 to 47 km" (the plan's full weeks before race week, min and max);
+  - Endurance index "88 · powerful profile", or "not measured yet (3′ + 12′ test, in Refine, step 2)";
+  - Week pattern "Tue Tempo · Wed Easy · …" · see (the week grid and "Another rotation").
+  - When week 1 runs more than 30 % above the current volume (F33), the warning shows under the card, before building.
+  - The chance in the follow card (plan built) keeps the tier, km and index lines.
   - On a phone, the card is on step 3, right above the button.
 - **F41 Plan remarks and "Progress" (decided 2026-12-25):**
   - **Plan tab:** the plan's remarks (warnings, start lightened, hilly plan, endurance index, long runs), the week pattern and "Load under control" sit in one folded banner, "2 notes on your plan". It opens by itself when one of them is a warning (orange); then it stays as the runner left it. Week heads: see F38.

@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25d';
+  var APP_RELEASE = '2026-12-25e';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -648,20 +648,22 @@
       projSd: cr ? cr.parts.proj : undefined, refSd: cr ? cr.parts.ref : 0, mixSd: cr ? cr.parts.mix : 0 });
     var F = Calc.fmtTime, left = Math.max(0, Math.round(info.weeks - done));
     var of = r.pct <= Calc.CHANCE.min ? 'probChanceLow' : r.pct >= Calc.CHANCE.max ? 'probChanceHigh' : 'probChance';
-    var body = '<p class="prob-line">' + esc(t('probGoal')) + ' <b>' + F(ts) + '</b> · ' + esc(t('probAfter', { n: left })) + ' <b>' + F(r.projected) + '</b></p>';
-    var tier = cardTier();
-    if (tier) body += '<p class="prob-line">' + esc(t('tierLine', { n: tier, name: t('tierName' + tier) })) +
+    var goal = '<p class="prob-line">' + esc(t('probGoal')) + ' <b>' + F(ts) + '</b> · ' + esc(t('probAfter', { n: left })) + ' <b>' + F(r.projected) + '</b></p>';
+    // F40: tier, km a week and endurance index (the follow card's details only: the summary card has a line for each)
+    var ctx = '', alerts = '', tier = cardTier();
+    if (tier) ctx += '<p class="prob-line">' + esc(t('tierLine', { n: tier, name: t('tierName' + tier) })) +
       (km ? ' · ' + esc(t('probKm', { a: Math.round(km.min), b: Math.round(km.max) })) : '') + '</p>';
     var e = cardIndex();
-    if (e !== null && e !== undefined) body += '<p class="prob-line">' + esc(t('eLine', { i: e, p: t('eProf_' + Calc.eProfile(e)) })) + '</p>';
-    else if (Plan.isShort(rk)) body += '<p class="prob-line muted">' + esc(t('probNoIndex')) + '</p>';
+    if (e !== null && e !== undefined) ctx += '<p class="prob-line">' + esc(t('eLine', { i: e, p: t('eProf_' + Calc.eProfile(e)) })) + '</p>';
+    else if (Plan.isShort(rk)) ctx += '<p class="prob-line muted">' + esc(t('probNoIndex')) + '</p>';
     // Alerts: a goal beyond the estimated margin; a marathon on little weekly volume (Rasmussen 2013)
-    if (r.pct <= 10) body += '<div class="box warn small prob-alert">' + esc(t('probLowAlert', { m: F(r.projected) })) +
+    if (r.pct <= 10) alerts += '<div class="box warn small prob-alert">' + esc(t('probLowAlert', { m: F(r.projected) })) +
       (following() ? '' : ' <button type="button" class="link" data-action="aim" data-sec="' + Math.round(r.projected) + '">' + esc(t('probAim', { m: F(r.projected) })) + '</button>') + '</div>';
-    if (rk === 'marathon' && filled(p.weekKm) && kmNum(p.weekKm) < 30) body += '<div class="box warn small prob-alert">' + esc(t('probMarLow')) + '</div>';
+    if (rk === 'marathon' && filled(p.weekKm) && kmNum(p.weekKm) < 30) alerts += '<div class="box warn small prob-alert">' + esc(t('probMarLow')) + '</div>';
     // Races that disagree (own slope over 6 % from the typical one); races all over 6 months old
-    if (cr && cr.alert) body += '<div class="box warn small prob-alert">' + esc(t('probClash', { g: num(Math.round(Math.abs(cr.gap) * 100)) })) + '</div>';
-    if (cr && cr.old) body += '<div class="box warn small prob-alert">' + esc(t('probOld')) + '</div>';
+    if (cr && cr.alert) alerts += '<div class="box warn small prob-alert">' + esc(t('probClash', { g: num(Math.round(Math.abs(cr.gap) * 100)) })) + '</div>';
+    if (cr && cr.old) alerts += '<div class="box warn small prob-alert">' + esc(t('probOld')) + '</div>';
+    var body = goal + ctx + alerts;
     var bias = '';
     if (r.bias && rk === 'marathon') bias = t(races > 0 ? 'probBiasMar' : 'probBiasMarFirst', { b: num(r.bias * 100), kmp: planKm ? t('probBiasKm', { km: Math.round(planKm) }) : '' });
     else if (r.bias) bias = t('probBiasHalf', { b: num(r.bias * 100) });
@@ -684,13 +686,13 @@
       main: '<div class="prob-pct">' + esc(t('probPct', { p: r.pct })) + ' <small>' + esc(t(of)) + '</small></div>' +
         '<div class="prob-label">' + esc(t('tier' + r.tier)) + '</div>',
       body: body, more: more, foot: '<p class="note prob-foot">' + esc(t('probNote')) + '</p>',
-      pct: r.pct, of: of
+      pct: r.pct, of: of, lite: goal + alerts
     };
   }
   function renderProb() {
     var v = probView(), el = $('#probCard');
     el.className = 'card prob' + (v.color ? ' t-' + v.color : '');
-    el.innerHTML = '<h3>' + esc(t('probTitle')) + '</h3>' + (v.msg || '<div class="prob-main">' + v.main + '</div>' + v.body +
+    el.innerHTML = '<h3>' + esc(t('probTitle')) + '</h3>' + (v.msg || '<div class="prob-main">' + v.main + '</div>' + v.lite +
       '<details class="prob-more"' + (probMoreOpen ? ' open' : '') + '><summary>' + esc(t('probMore')) + '</summary>' + v.more + '</details>' + v.foot);
     renderBrief(v);
     renderFollow();
@@ -708,9 +710,10 @@
       ? '<b class="b-pct t-' + v.color + '">' + esc(t('probPct', { p: v.pct })) + '</b> ' + esc(t(v.of))
       : v && v.color === 'orange' ? '<span class="warn-ink">' + esc(t('briefCheck')) + '</span>' : todo;
     $('#briefWeekVal').innerHTML = briefWeekHtml();
-    var p = cardPlan(), w1 = p && p.weeks.filter(function (w) { return w.firstDay === w.start && w.phase !== 'race'; })[0];
-    var cur = weekMin();
-    $('#briefW1Val').innerHTML = w1 ? esc(cur ? t('briefW1Val', { t: Calc.fmtMinutes(w1.runMin), p: Math.round(w1.runMin / cur * 100) }) : t('briefW1NoCur', { t: Calc.fmtMinutes(w1.runMin) })) : todo;
+    var p = cardPlan(), km = planKmInfo(p);
+    $('#briefKmVal').innerHTML = km ? esc(t('briefKmVal', { a: Math.round(km.min), b: Math.round(km.max) })) : todo;
+    var e = cardIndex();
+    $('#briefEVal').innerHTML = e !== null && e !== undefined ? esc(e + ' · ' + t('eProf_' + Calc.eProfile(e))) : '<span class="muted">' + esc(t('briefENone')) + '</span>';
     var warn = p && p.warnings.filter(function (w) { return w.code === 'aboveCurrent'; })[0];
     $('#briefWarn').innerHTML = warn ? '<div class="box warn small">' + esc(t(warn.runs > 2 ? 'w_aboveCurrent' : 'w_aboveCurrent2', { run: Calc.fmtMinutes(warn.run), cur: Calc.fmtMinutes(warn.cur) })) + '</div>' : '';
     $('#briefFill').hidden = !!p;

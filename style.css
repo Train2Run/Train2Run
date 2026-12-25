@@ -674,7 +674,7 @@ details.week > .week-head:hover { background: var(--grey-soft); }
 .brief #briefFill { margin: 0 0 4px; }
 .brief-row { border-top: 1px solid var(--line); }
 .brief-row:first-of-type { border-top: 0; }
-.brief-row > summary, .brief-row.b-static { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; list-style: none; }
+.brief-row > summary, .brief-row.b-static { display: grid; grid-template-columns: 118px minmax(0, 1fr) auto; gap: 10px; align-items: baseline; padding: 8px 0; list-style: none; }
 .brief-row > summary { cursor: pointer; }
 .brief-row > summary::-webkit-details-marker { display: none; }
 .b-k { font-size: 0.78rem; font-weight: 700; color: var(--muted); }

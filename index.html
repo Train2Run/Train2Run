@@ -6,7 +6,7 @@
   <title>Train2Run – plan d'entraînement méthode norvégienne</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400..800;1,800&display=swap">
-  <link rel="stylesheet" href="style.css?v=2026-12-25d">
+  <link rel="stylesheet" href="style.css?v=2026-12-25e">
 </head>
 <body>
   <div class="app">
@@ -273,10 +273,14 @@
       </section>
       </section>
 
-      <!-- F40: what the answers give, in one card right above "Build my plan": tier, chances, week pattern, week 1 -->
+      <!-- F40: what the answers give, in one card right above "Build my plan": chances, tier, km a week, endurance index, week pattern -->
       <section class="card brief" id="briefCard">
         <h3 data-i18n="briefTitle"></h3>
         <p class="muted small" id="briefFill" hidden></p>
+        <details class="brief-row" id="briefProbRow">
+          <summary><span class="b-k" data-i18n="briefChance"></span><span class="b-v" id="briefProbVal"></span><span class="b-act" data-i18n="briefDetails"></span></summary>
+          <div class="b-body"><section class="prob" id="probCard"></section></div>
+        </details>
         <!-- F33: the load tier these answers and the race give; the runner may pick a lower one, or one above -->
         <details class="brief-row" id="briefTierRow">
           <summary><span class="b-k" data-i18n="briefTier"></span><span class="b-v" id="briefTierVal"></span><span class="b-act" data-i18n="briefChange"></span></summary>
@@ -292,16 +296,13 @@
             </div>
           </div>
         </details>
-        <details class="brief-row" id="briefProbRow">
-          <summary><span class="b-k" data-i18n="briefChance"></span><span class="b-v" id="briefProbVal"></span><span class="b-act" data-i18n="briefDetails"></span></summary>
-          <div class="b-body"><section class="prob" id="probCard"></section></div>
-        </details>
+        <div class="brief-row b-static" id="briefKmRow"><span class="b-k" data-i18n="briefKm"></span><span class="b-v" id="briefKmVal"></span></div>
+        <div class="brief-row b-static" id="briefERow"><span class="b-k" data-i18n="briefE"></span><span class="b-v" id="briefEVal"></span></div>
         <!-- F19: the week pattern these settings give, with the other rotations -->
         <details class="brief-row" id="briefWeekRow">
           <summary><span class="b-k" data-i18n="briefWeek"></span><span class="b-v" id="briefWeekVal"></span><span class="b-act" data-i18n="briefSee"></span></summary>
           <div class="b-body"><div class="rot rot-form" id="rotPreview" hidden></div></div>
         </details>
-        <div class="brief-row b-static" id="briefW1Row"><span class="b-k" data-i18n="briefW1"></span><span class="b-v" id="briefW1Val"></span></div>
         <div id="briefWarn"></div>
       </section>
 
@@ -323,11 +324,11 @@
     <main class="panel result" id="result"></main>
   </div>
 
-  <script src="js/i18n.js?v=2026-12-25d"></script>
-  <script src="js/calc.js?v=2026-12-25d"></script>
-  <script src="js/plan.js?v=2026-12-25d"></script>
-  <script src="js/track.js?v=2026-12-25d"></script>
-  <script src="js/outfit.js?v=2026-12-25d"></script>
-  <script src="js/app.js?v=2026-12-25d"></script>
+  <script src="js/i18n.js?v=2026-12-25e"></script>
+  <script src="js/calc.js?v=2026-12-25e"></script>
+  <script src="js/plan.js?v=2026-12-25e"></script>
+  <script src="js/track.js?v=2026-12-25e"></script>
+  <script src="js/outfit.js?v=2026-12-25e"></script>
+  <script src="js/app.js?v=2026-12-25e"></script>
 </body>
 </html>
