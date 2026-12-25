@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25i';
+  var APP_RELEASE = '2026-12-26a';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -781,10 +781,21 @@
       '<span class="muted">' + esc(bits.join(' · ')) + '</span></div>' +
       '<div class="fw-act"><button type="button" class="btn-outline small" data-action="edit">' + esc(t('editPlan')) + '</button>' +
       '<button type="button" class="btn-clear small" data-action="plans">' + esc(t('myPlans')) + ' (' + state.saved.length + ')</button></div></div>' +
-      (v.main
-        ? '<details class="prob fw-prob t-' + v.color + '"><summary><span class="prob-main">' + v.main + '</span><span class="fw-more">' + esc(t('followChances')) + '</span></summary>' +
-          v.body + '<div class="prob-more-flat">' + v.more + '</div>' + v.foot + '</details>'
-        : '');
+      followBriefHtml(v);
+  }
+  /** F47: the plan in short, as "Your plan at a glance": chances (details), tier, km a week, endurance index, week pattern. */
+  function followBriefHtml(v) {
+    var row = function (k, val) { return '<div class="brief-row b-static"><span class="b-k">' + esc(t(k)) + '</span><span class="b-v">' + val + '</span></div>'; };
+    var h = '<div class="fw-brief">';
+    if (v.main) h += '<details class="brief-row fw-chance"' + keepOpen('fw-chance', false) + '><summary><span class="b-k">' + esc(t('briefChance')) + '</span>' +
+      '<span class="b-v"><b class="b-pct t-' + v.color + '">' + esc(t('probPct', { p: v.pct })) + '</b> ' + esc(t(v.of)) + '</span><span class="b-act">' + esc(t('briefDetails')) + '</span></summary>' +
+      '<div class="b-body prob t-' + v.color + '"><div class="prob-main">' + v.main + '</div>' + v.lite + '<div class="prob-more-flat">' + v.more + '</div>' + v.foot + '</div></details>';
+    var tier = cardTier(), km = planKmInfo(state.plan), e = cardIndex();
+    if (tier) h += row('briefTier', esc(t('tierLine', { n: tier, name: t('tierName' + tier) })));
+    if (km) h += row('briefKm', esc(t('briefKmVal', { a: Math.round(km.min), b: Math.round(km.max) })));
+    h += row('briefE', e !== null && e !== undefined ? esc(e + ' · ' + t('eProf_' + Calc.eProfile(e))) : '<span class="muted">' + esc(t('briefENoneFw')) + '</span>');
+    h += row('briefWeek', briefWeekHtml());
+    return h + '</div>';
   }
   /** Form or summary, and the form's buttons: "Build my plan" first, then "Update my plan" + "Cancel". */
   function renderLayout() {
@@ -1214,11 +1225,15 @@
   }
   /** "⋯" menu: everything that isn't following the plan day to day (plans are saved by themselves). */
   function moreMenuHtml() {
-    var items = [['plans', t('myPlans') + (state.saved.length ? ' (' + state.saved.length + ')' : '')], ['ics', t('exportIcs')], ['print', t('print')],
-      ['export', t('exportFile')], ['import', t('importFile')], ['new', t('newPlan')], ['clear', t('clearValues')]];
+    // F47: three groups (my plans, share, data); "Clear the values" last, in red, behind a confirmation
+    var groups = [['menuPlans', [['plans', t('myPlans') + (state.saved.length ? ' (' + state.saved.length + ')' : '')], ['new', t('newPlan')]]],
+      ['menuShare', [['ics', t('exportIcs')], ['print', t('print')], ['export', t('exportFile')]]],
+      ['menuData', [['import', t('importFile')], ['clear', t('clearValues')]]]];
     return '<div class="more"><button type="button" class="more-btn" data-action="more" aria-haspopup="true" aria-expanded="false" aria-label="' + esc(t('more')) + '" title="' + esc(t('more')) + '">⋯</button>' +
-      '<div class="more-menu" role="menu" hidden>' + items.map(function (x) {
-        return (x[0] === 'new' ? '<hr>' : '') + '<button type="button" role="menuitem"' + (x[0] === 'clear' ? ' class="danger"' : '') + ' data-action="' + x[0] + '">' + esc(x[1]) + '</button>';
+      '<div class="more-menu" role="menu" hidden>' + groups.map(function (g, i) {
+        return (i ? '<hr>' : '') + '<p class="more-h" role="presentation">' + esc(t(g[0])) + '</p>' + g[1].map(function (x) {
+          return '<button type="button" role="menuitem"' + (x[0] === 'clear' ? ' class="danger"' : '') + ' data-action="' + x[0] + '">' + esc(x[1]) + '</button>';
+        }).join('');
       }).join('') + '</div></div>';
   }
   function toggleMore(open) {
@@ -1449,7 +1464,7 @@
     var m = showModal('<div class="modal-head"><h3 id="modalTitle"><span class="tag tag-' + calType(s) + '">' + esc(sessName(s)) + '</span></h3>' +
       '<button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>' +
       '<p class="muted">' + esc(longDay(s.date)) + ' · ' + esc(Calc.fmtMinutes(Plan.totalMin(s))) + '</p>' +
-      '<div class="detail in-modal">' + detailHtml(s) + '</div>');
+      '<div class="detail in-modal">' + modalDetailHtml(s) + '</div>');
     m.setAttribute('data-sid', id);
     m.querySelector('.modal').classList.add('wide');
     fillOutfits();
@@ -1562,7 +1577,8 @@
   /** F38: the next-run card. What to run first (the session in full, the weather hour by hour, my feedback), then one
    *  row of actions (move, start time, outfit, fuel), each opening its panel under the row. */
   var nrPanel = ''; // the open panel: 'move' | 'time' | 'outfit' | 'fuel' (this visit only)
-  var nrDetail = false; // F42: the session's steps unfolded in the card (this visit only)
+  var nrDetail = false;
+  var wkAsk = null; // F47: the session just ticked Done in the weeks, asking for its RPE // F42: the session's steps unfolded in the card (this visit only)
   var NR_STEPS = ['f_warmup', 'f_main', 'f_rec', 'f_cd', 'f_note'];
   function nextRunHtml(plan) {
     var list = upcoming(plan);
@@ -2590,6 +2606,12 @@
           '</span><span class="dur">' + esc(Calc.fmtMinutes(Plan.totalMin(s))) + '</span></button>' +
           '<label class="sess-done" title="' + esc(t('wkDone', { s: sessName(s) })) + '"><input type="checkbox" data-wk-done="' + id + '"' + (done ? ' checked' : '') +
           ' aria-label="' + esc(t('wkDone', { s: sessName(s) + ', ' + dayText(s.date) })) + '"></label></div>';
+        if (wkAsk === Track.sid(s)) { // F47: how hard was it? One tap fills the RPE (the real load)
+          var b = '';
+          for (var r = 1; r <= 10; r++) b += '<button type="button" data-wk-rpe="' + r + '">' + r + '</button>';
+          h += '<div class="wk-rpe" data-sid="' + id + '"><span>' + esc(t('wkRpeAsk')) + '</span><span class="wk-rpe-b">' + b + '</span>' +
+            '<button type="button" class="link small" data-wk-rpe-skip>' + esc(t('wkRpeLater')) + '</button></div>';
+        }
       });
     }
     return h + '</details>';
@@ -2609,6 +2631,15 @@
     return '';
   }
 
+  /** F47: the session window: what to run first (main set, pace, HR, notes), the rest (warm-up, recoveries, cool-down,
+   *  duration, distance, load…) folded under "See the details", kept open or closed for the visit. */
+  var MD_TOP = ['f_main', 'f_pace', 'f_hr', 'f_note'];
+  function modalDetailHtml(s) {
+    var dl = function (rows) { return '<dl>' + rows.map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>'; };
+    var rows = detailRows(s), top = rows.filter(function (r) { return MD_TOP.indexOf(r[0]) >= 0; }), rest = rows.filter(function (r) { return MD_TOP.indexOf(r[0]) < 0; });
+    return dl(top) + (rest.length ? '<details class="md-more"' + keepOpen('md-detail', false) + '><summary><span class="md-show">' + esc(t('nrMore')) +
+      '</span><span class="md-hide">' + esc(t('nrLess')) + '</span></summary>' + dl(rest) + '</details>' : '') + sessionNrHtml(s, false) + feedbackHtml(s);
+  }
   function detailHtml(s) {
     return '<dl>' + detailRows(s).map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>' +
       sessionNrHtml(s, false) + feedbackHtml(s);
@@ -3023,7 +3054,7 @@
     });
     document.addEventListener('click', function (e) { if (!e.target.closest('.more')) toggleMore(false); });
     // Folded blocks remember how the runner left them ('toggle' doesn't bubble: capture)
-    $('#result').addEventListener('toggle', function (e) {
+    document.addEventListener('toggle', function (e) {
       var k = e.target.getAttribute && e.target.getAttribute('data-keep');
       if (k) uiOpen[k] = e.target.open;
     }, true);
@@ -3117,13 +3148,25 @@
         if (i >= 0 && i < ms.length) { state.calMonth = ms[i]; save(); renderResult(); }
         return;
       }
+      var rq = e.target.closest('[data-wk-rpe],[data-wk-rpe-skip]'), rbox = rq && rq.closest('.wk-rpe');
+      if (rbox) { // F47
+        var rid = rbox.getAttribute('data-sid');
+        wkAsk = null;
+        if (rq.hasAttribute('data-wk-rpe')) setFeedback(rid, 'rpe', { value: rq.getAttribute('data-wk-rpe') }); else renderResult();
+        return;
+      }
       var op = e.target.closest('[data-open]');
       if (op) openSession(op.getAttribute('data-open'));
     });
     // F13: feedback fields, in the plan list or in a session opened from the calendar
     document.addEventListener('change', function (e) {
       if (e.target.id === 'rtKey') { retestForm(); return; }
-      if (e.target.hasAttribute && e.target.hasAttribute('data-wk-done')) { setFeedback(e.target.getAttribute('data-wk-done'), 'done', e.target); return; } // F38
+      if (e.target.hasAttribute && e.target.hasAttribute('data-wk-done')) { // F38; F47: ticked without an RPE yet, ask for it
+        var wid = e.target.getAttribute('data-wk-done'), ws = Track.find(state.plan, wid), wf = state.feedback[wid] || {};
+        wkAsk = e.target.checked && ws && ws.type !== 'PPG' && !wf.rpe ? wid : null;
+        setFeedback(wid, 'done', e.target);
+        return;
+      }
       var el = e.target.closest('[data-fb]'), box = el && el.closest('[data-sid]');
       if (box && box.classList.contains('fb')) {
         if (box.closest('.nr-card')) nrFocus = box.getAttribute('data-sid'); // F38: rated in the card, it stays in the card

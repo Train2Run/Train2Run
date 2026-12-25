@@ -189,7 +189,8 @@ details.week.is-cur { border-color: var(--green-line); }
   .sess-open .tag { justify-self: start; }
   .sess-open .what { grid-column: 2 / 4; grid-row: 2; }
   .sess.rest { grid-template-columns: 52px 1fr; }
-  .week-head .wk-chips { margin-left: 0; flex-basis: 100%; }
+  .week-head > div:first-child { flex-basis: 100%; } /* F47: week, dates and "this week" on line 1; phase and figures on line 2 */
+  .week-head .wk-chips { margin-left: 0; }
   .detail { padding-left: 12px; }
   .detail dl { grid-template-columns: 1fr; }
   .detail dd { margin-bottom: 4px; }
@@ -307,7 +308,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .cal-day.out .cal-n { opacity: 0.5; }
 .cal-day.off { background: repeating-linear-gradient(135deg, var(--page) 0 6px, var(--white) 6px 12px); }
 .cal-day.today { box-shadow: inset 0 0 0 2px var(--green); }
-.cal-day.today .cal-n { color: var(--green-dark); font-weight: 800; }
+.cal-day.today .cal-n { align-self: flex-start; color: var(--white); background: var(--green); font-weight: 800; border-radius: 99px; padding: 0 6px; } /* F47 */
 .cal-n { font-size: 0.78rem; color: var(--muted); font-weight: 600; }
 /* Right column: each week's training time and load */
 .cal-tot { background: var(--page); text-align: right; }
@@ -705,10 +706,29 @@ details.week > .week-head:hover { background: var(--grey-soft); }
 .brief #briefWarn .box { margin: 6px 0 0; }
 #setupForm.wizard:not([data-at="3"]) #briefCard { display: none; }
 /* F45: weekly charts — the week's first day under W1, W2…, and the current week framed */
-.chart .ax-date { font-size: 9px; fill: #9a9aa5; }
+.chart .ax-date { font-size: 9px; fill: var(--muted); }
 .chart .ax-cur { fill: var(--green-dark); font-weight: 700; }
 .chart .cur-col { fill: #fff; fill-opacity: 0.5; stroke: var(--green-dark); stroke-width: 1.5; }
 .chart .cur-pill { fill: var(--green-dark); }
 .chart .cur-pill-t { fill: #fff; font-size: 9.5px; font-weight: 700; }
 table.t tr.cur-row td { background: var(--green-soft); font-weight: 600; }
 table.t tr.cur-row td:first-child { box-shadow: inset 3px 0 0 var(--green-dark); }
+/* F47: follow card in short (same rows as "Your plan at a glance") */
+.fw-brief { margin-top: 8px; border-top: 1px solid var(--line); }
+.fw-brief .brief-row:first-child { border-top: 0; }
+.fw-brief .prob-pct { display: none; }
+.fw-brief .b-body.prob { margin: 0; padding: 0 0 10px; border: 0; background: none; box-shadow: none; }
+/* F47: the ⋯ menu in three groups; "Clear the values" as a small red link under the form */
+.more-menu .more-h { margin: 6px 12px 2px; font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted); }
+#clearBtn.clear-link { display: block; margin: 16px auto 0; }
+/* F47: RPE asked right after ticking Done in the weeks */
+.wk-rpe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 12px 8px 12px; background: var(--green-soft); border-top: 1px solid var(--green-line); font-size: 0.85rem; font-weight: 600; }
+.wk-rpe-b { display: flex; flex-wrap: wrap; gap: 4px; }
+.wk-rpe-b button { min-width: 30px; height: 30px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white); font: inherit; font-weight: 700; cursor: pointer; }
+.wk-rpe-b button:hover, .wk-rpe-b button:focus-visible { border-color: var(--green); color: var(--green-dark); }
+/* F47: session window, the rest folded */
+.md-more { margin: 2px 0 10px; }
+.md-more > summary { cursor: pointer; list-style: none; color: var(--green-dark); font-weight: 700; font-size: 0.85rem; padding: 4px 0; }
+.md-more > summary::-webkit-details-marker { display: none; }
+.md-more .md-hide, .md-more[open] .md-show { display: none; }
+.md-more[open] .md-hide { display: inline; }

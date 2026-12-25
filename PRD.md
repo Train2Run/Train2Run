@@ -664,7 +664,7 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
 - **F44 Form labels, chance and week (decided 2026-12-25):**
   - The form's questions are written in sentence case, in bold, instead of small capitals; the answers under a question (race time, D+, month, test metres, HR fields) stay small and grey.
   - A question followed by its "?" button loses its own "?" ("Ever followed a structured plan" + "?").
-  - "Your plan at a glance": the chance row's details no longer repeat the big "65 %" under the row; they start with the sentence ("Possible — …"). The follow card (plan built) keeps the big number.
+  - "Your plan at a glance": the chance row's details no longer repeat the big "65 %" under the row; they start with the sentence ("Possible — …"). The follow card (plan built) keeps it too since F47.
   - Step 3: "Runs a week", with "on these days" right under it as part of the same question; "Strength / PPG a week"; "Max time a week" no longer repeats its value in the label (the "Refine" line gives it).
 
 - **F45 Weeks easier to read in the charts (decided 2026-12-25):** "Load per week" and "Distance and time per week" (Progress › My load).
@@ -674,6 +674,16 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - The table under the charts highlights the current week's row.
 
 - **F46 Today in the weeks (decided 2026-12-25):** in Plan › Weeks, today's date ("Fri 25") is framed in green (outline and light green background) on its row, rest days included, to find today at a glance.
+
+- **F47 Interface pass (decided 2026-12-26):**
+  - **Follow card (plan built):** under the goal and "Edit my plan", the same rows as "Your plan at a glance": Chances "65 % chance" · details (sentence, goal and potential, alerts, then today / safe / dream goals and the notes; kept open or closed for the visit), Tier, Km a week, Endurance index (none yet: "3′ + 12′ test, in Progress"), Week pattern.
+  - **⋯ menu** in three groups with a small heading each: My plans (my plans, new plan), Share (calendar .ics, print, export), Data (import, clear the values in red, behind a confirmation). Under the form, "Clear the values" is a small red link instead of a button right under "Build my plan".
+  - **Week headers on a phone:** line 1 week, dates and "This week"; line 2 phase and the three figures.
+  - **Chart dates** under W1, W2… in the axis grey (readable), no longer light grey.
+  - **Preparation line** with no race date yet: "Starts Mon 28 Dec · length set by the race date".
+  - **Month view:** today's day number in a filled green pill, inside the green frame.
+  - **Weeks, ticking Done** on a run with no RPE yet opens one line under it: "How hard was it? (1–10)" with ten buttons and "later". One tap saves the RPE (and so the real load). Not for PPG.
+  - **Session window:** main set, pace, HR and notes in view; warm-up, recoveries, cool-down, duration, distance, target effort and load folded under "See the details ▾" ("Hide the details ▴"), kept open or closed for the visit. Start time, move and feedback below, unchanged.
 
 ## Data
 All data stays on the user's computer (browser storage). No account, no server.
