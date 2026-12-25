@@ -659,6 +659,13 @@ details.week > .week-head:hover { background: var(--grey-soft); }
 /* F39: short form — "?" help next to a question, optional answers folded under "Refine" */
 .q-off { display: none !important; }
 .row.row-top { align-items: flex-start; }
+/* F44: the form's questions in sentence case; the answers under a question (race time, test metres, HR…) stay small */
+#setupForm .field > span, #setupForm .lbl { font-size: 0.9rem; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--ink); }
+#setupForm .field .field > span { font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+#setupForm .field.field-sub { margin-top: -2px; }
+#setupForm .lbl.lbl-sub { font-size: 0.8rem; font-weight: 600; color: var(--muted); }
+/* F44: in "Your plan at a glance" the chance row already gives the %: no big number again */
+#briefCard .prob-pct { display: none; }
 /* F43: the four heart-rate answers on one line */
 .row.row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
 .row.row-4 .field { margin: 0; }

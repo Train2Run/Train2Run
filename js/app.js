@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25f';
+  var APP_RELEASE = '2026-12-25g';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -270,6 +270,9 @@
   }
   function hintLabels() {
     $all('#setupForm .qhint').forEach(function (b) {
+      // F44: a question's own "?" goes, the "?" button follows it
+      var sp = b.parentNode.querySelector('[data-i18n]');
+      if (sp) sp.textContent = sp.textContent.replace(/\s*\?\s*$/, '');
       var q = b.parentNode.textContent.replace(/\?$/, '').trim();
       b.setAttribute('aria-label', t('hintBtn', { q: q }));
     });
@@ -326,7 +329,7 @@
     fillMonths(); // race months: labels follow the language
     // F34: "How many marathons have you finished?" — one answer per distance, asked for the race distance
     $('#prior').setAttribute('data-bind', 'profile.n' + state.race.distance);
-    $('#priorLbl').textContent = t('priorQ_' + state.race.distance);
+    $('#priorLbl').textContent = t('priorQ_' + state.race.distance).replace(/\s*\?\s*$/, ''); // F44: its "?" button follows
     $all('.seg[data-bind]').forEach(function (seg) {
       var v = String(get(seg.getAttribute('data-bind')));
       $all('[data-bind="' + seg.getAttribute('data-bind') + '"] button').forEach(function (b) {
@@ -547,7 +550,7 @@
     var p = state.profile, n = ['weight', 'hrMax', 'hrLT1', 'hrLT2'].filter(function (k) { return String(p[k] || '').trim() !== ''; }).length;
     if ($('#hrFoldCount')) $('#hrFoldCount').textContent = n ? t('foldFilled', { n: n }) : t('optional');
     var m = maxWeekly();
-    $('#maxFoldVal').textContent = m ? Calc.fmtMinutes(m) : t('optional');
+    if ($('#maxFoldVal')) $('#maxFoldVal').textContent = m ? Calc.fmtMinutes(m) : t('optional');
   }
 
   /* ---------- Creating a plan on a phone: one step per screen ---------- */

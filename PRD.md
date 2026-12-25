@@ -661,6 +661,12 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - "No index yet…" is no longer written under the test ("Your plan at a glance" says it); a test or races that can't give an index still show why, in view.
   - Shorter questions, the full wording behind the "?": "Runs a week now", "Ever followed a structured plan?", "Injury (2 wk or more) in the last 12 months?".
 
+- **F44 Form labels, chance and week (decided 2026-12-25):**
+  - The form's questions are written in sentence case, in bold, instead of small capitals; the answers under a question (race time, D+, month, test metres, HR fields) stay small and grey.
+  - A question followed by its "?" button loses its own "?" ("Ever followed a structured plan" + "?").
+  - "Your plan at a glance": the chance row's details no longer repeat the big "65 %" under the row; they start with the sentence ("Possible — …"). The follow card (plan built) keeps the big number.
+  - Step 3: "Runs a week", with "on these days" right under it as part of the same question; "Strength / PPG a week"; "Max time a week" no longer repeats its value in the label (the "Refine" line gives it).
+
 ## Data
 All data stays on the user's computer (browser storage). No account, no server.
 - **Race:** name, date, distance, target time, D+, start date, duration in weeks, and which of the two the user typed.
