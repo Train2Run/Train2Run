@@ -215,6 +215,7 @@ var I18N = {
     errLevelData: 'To compute your load tier, fill in: {list}.',
     errDays: 'Pick at least {n} days for {n} running sessions.',
     footer: 'Method: the Norwegian method (Marius Bakken) adapted for amateurs · paces: VDOT (Daniels & Gilbert). Estimates, not medical advice.',
+    appVersion: 'Version {v} · rules {m}', appVersionOld: 'some files are from another version: reload the page',
     /* V2 */
     rotPpg: 'PPG goes on a free day, preferably not the day before a hard session; “+ PPG” = second session after the running session.',
     rotTitle: 'Week pattern (general phase)', rotNext: 'Another rotation', rotPrev: 'Previous rotation',
@@ -567,6 +568,7 @@ var I18N = {
     errLevelData: 'Pour calculer ton palier de charge, indique : {list}.',
     errDays: 'Choisis au moins {n} jours pour {n} séances de course à pied.',
     footer: "Méthode : la méthode norvégienne (Marius Bakken) adaptée aux amateurs · allures : VDOT (Daniels & Gilbert). Estimations, pas un avis médical.",
+    appVersion: 'Version {v} · règles {m}', appVersionOld: 'certains fichiers sont d’une autre version : recharge la page',
     /* V2 */
     rotPpg: 'La PPG se place sur un jour libre, de préférence pas la veille d’une séance dure ; « + PPG » = 2e séance après la séance de course à pied.',
     rotTitle: 'Semaine type (phase générale)', rotNext: 'Autre rotation', rotPrev: 'Rotation précédente',

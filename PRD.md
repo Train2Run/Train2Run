@@ -321,6 +321,9 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
 - More runs never give fewer threshold minutes (3 → 7 runs, tiers 1–5, 20 / 35 / 50 km, 8 and 16 weeks, 5′ of rounding); one more run (F20) on an absorption week keeps +10 % on the week before, and the week after too.
 - 60 plans (tiers 1–5, 3–6 runs, 8–16 weeks, 20 km a week) pass every check, absorption weeks included.
 
+**E3. Same version on every device (F37)**
+- Every css / js file in tests.html carries the same `?v=` stamp (index.html: the same, checked by hand with `APP_RELEASE`).
+
 **F. Version 2**
 - Option B (6–7 runs, half and marathon, 8 / 16 / 24 weeks): X-sessions only in the specific phase; general and taper weeks have none, and the general weeks are the same as option A (three tempos).
 - Every session gets a name; X-sessions are named "Session X" / "X-Session" in the calendar and the .ics file.
@@ -611,6 +614,10 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - **Absorption week:** still at most +10 % on the week before (it used to spring back after a level-up week trimmed down: +24 % on a 10k, tier 2, 4 → 5 runs). **A level-up on an absorption week** (F20) restarts only the 1.3 × history: the +10 % still holds (it used to lift every limit for that week and the next: +53 % then +15 %). A lightened tempo keeps at least 5′ of work (very short reps: 7 × 45″). As a last resort for the max weekly time, a tier-1 long run may go down to 45′ (50′ above).
   - Examples (10k, 8 weeks, 10k 45:00, longest run 45′ / 75′; threshold minutes over the 8 weeks): from 20 km a week, tier 2 × 4 → week 1 2 h 40 (127 %), 27–33 km a week, 245 min; tier 2 × 5 → 3 h 10 (151 %, warning), 31–41 km, 280 min; tier 2 × 6 → 3 h 40 (175 %, warning), 36–50 km, 297 min (2 quality sessions a week); from 35 km, tier 4 × 3 → 79 %, 27–34 km, 213 min; tier 4 × 5 → 126 %, 46–56 km, 444 min; tier 4 × 6 → 4 h 55 (134 %, warning), 50–67 km, 641 min. Easy runs start at 30′ in every case above 1.3 ×.
   - Rules version 2026-12-ramp-4: saved plans are rebuilt.
+- **F37 Same version on every device (decided 2026-12-25):** the same settings gave two different plans on an iPhone and a PC. Nothing syncs the devices (each keeps its data in its browser), and Safari could keep old code files from its cache after an upload.
+  - **Version stamp:** index.html and tests.html load style.css and every js file with `?v=<release>` (e.g. `js/plan.js?v=2026-12-25`), the same value as `APP_RELEASE` in app.js. **Change both with every upload** (a new date; a letter after it for a second upload the same day): the browser then fetches the new files.
+  - **Shown:** under the form's footer, "Version 2026-12-25 · rules 2026-12-ramp-4" (FR "règles"), to compare two devices. When the page asked for other files than the code it runs (index.html and app.js from different uploads), it adds "some files are from another version: reload the page", in orange.
+  - Same plan on two devices: export the plan file (.json, F24) on one, import it on the other; it holds every setting, the hidden ones too (rotation, max weekly time, PPG, option, tests, "one more run" changes). A plan with the default start ("next Monday") made on different days does not start the same week.
 
 ## Data
 All data stays on the user's computer (browser storage). No account, no server.

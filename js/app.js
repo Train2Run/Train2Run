@@ -37,6 +37,9 @@
     next: { time: '07:00', city: null, cold: false, here: false }
   };
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
+  // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
+  // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
+  var APP_RELEASE = '2026-12-25';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -241,6 +244,17 @@
     $all('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
     $all('[data-i18n-ph]').forEach(function (el) { el.placeholder = t(el.getAttribute('data-i18n-ph')); });
     $all('#langSwitch button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-lang') === LANG); });
+    versionLine();
+  }
+  /** F37: the release and rules version under the form, to compare two devices; a warning when the page asked for
+   *  other files than the ones this code comes from (old files from the browser's cache). */
+  function versionLine() {
+    var el = document.getElementById('appVersion');
+    if (!el) return;
+    var tag = document.querySelector('script[src*="js/app.js"]'), m = tag ? /[?&]v=([^&]+)/.exec(tag.getAttribute('src')) : null;
+    var stale = !!(m && decodeURIComponent(m[1]) !== APP_RELEASE);
+    el.textContent = t('appVersion', { v: APP_RELEASE, m: Plan.MODEL }) + (stale ? ' · ' + t('appVersionOld') : '');
+    el.classList.toggle('stale', stale);
   }
 
   /* ---------- left panel ---------- */

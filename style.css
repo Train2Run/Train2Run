@@ -94,6 +94,8 @@ input:disabled { background: var(--grey-soft); color: var(--muted); }
 .box.info { background: var(--grey-soft); border-color: var(--line-strong); color: var(--grey); }
 .box ul { margin: 4px 0 0; padding-left: 18px; }
 .footer { color: var(--muted); font-size: 0.72rem; margin: 14px 2px 0; }
+.footer.app-version { margin-top: 4px; font-size: 0.68rem; }
+.footer.app-version.stale { color: var(--orange-ink); font-weight: 600; }
 
 /* Success probability */
 .prob { margin-top: 10px; }

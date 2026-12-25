@@ -1476,6 +1476,14 @@
   ok([1, 2, 3, 4, 5].map(function (t) { return Plan.longPlan(16, 'half', t, 0).start; }).join(' ') === '45 50 60 60 60' && Plan.longPlan(16, 'half', 2, 70).start === 70,
     'First long run without a recent one: 45 / 50 / 60 / 60 / 60′ by tier; with one, the recent long run');
 
+  /* ---------- F37: same version on every device ---------- */
+  section('F37 Version stamp');
+  var vs = Array.prototype.map.call(document.querySelectorAll('script[src^="js/"], link[href^="style.css"]'), function (el) {
+    var m = /[?&]v=([^&]+)/.exec(el.getAttribute('src') || el.getAttribute('href')); return m ? m[1] : '';
+  });
+  ok(vs.length >= 7 && vs.every(function (x) { return x && x === vs[0]; }),
+    'Every css / js file of this page carries the same ?v= stamp (index.html: the same, and APP_RELEASE in app.js)', vs[0] + ' × ' + vs.length);
+
   /* ---------- i18n ---------- */
   section('Languages');
   var missing = Object.keys(I18N.en).filter(function (k) { return !(k in I18N.fr); })
