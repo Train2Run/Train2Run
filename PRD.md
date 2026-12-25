@@ -654,6 +654,13 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - **Plan tab:** the plan's remarks (warnings, start lightened, hilly plan, endurance index, long runs), the week pattern and "Load under control" sit in one folded banner, "2 notes on your plan". It opens by itself when one of them is a warning (orange); then it stays as the runner left it. Week heads: see F38.
   - **Progress tab:** "My paces" first: easy pace (and HR zone), tempo 3′ / 6′ / 10′, LT2 (and HR). Then three folded blocks, each kept open or closed as the runner left it: "All my paces" (threshold summary, rep paces, equivalent times, HR zones), "My load" (planned / actual chart), "Check-ins and tests" (check-ins every 3 weeks, re-test, 3′ + 12′ test).
 
+- **F43 Lighter "You today" (decided 2026-12-25):** step 2 keeps the same answers, with less text in view.
+  - "≈ 3 h 10 of running a week at your easy pace" moves behind the "?" of "Km a week", with "Average of the last 4 weeks".
+  - "A recent race": "(one is enough)" moves behind its "?", with the time format and the D+ rules. Once a race is in view, "Another race: + 5k · + Half · + Marathon" and "No recent race? Cooper test" fold behind one link, "+ Add a race or a Cooper test" (or "+ Add a race" / "+ Add a Cooper test" when only one kind is left).
+  - "Refine" has no fold inside it: the 3′ + 12′ test (endurance index) and heart rate (weight, max HR, LT1, LT2) show their fields directly, each with a "?" holding a short help (3 lines instead of 11 for the test).
+  - "No index yet…" is no longer written under the test ("Your plan at a glance" says it); a test or races that can't give an index still show why, in view.
+  - Shorter questions, the full wording behind the "?": "Runs a week now", "Ever followed a structured plan?", "Injury (2 wk or more) in the last 12 months?".
+
 ## Data
 All data stays on the user's computer (browser storage). No account, no server.
 - **Race:** name, date, distance, target time, D+, start date, duration in weeks, and which of the two the user typed.

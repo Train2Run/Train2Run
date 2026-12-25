@@ -659,6 +659,10 @@ details.week > .week-head:hover { background: var(--grey-soft); }
 /* F39: short form — "?" help next to a question, optional answers folded under "Refine" */
 .q-off { display: none !important; }
 .row.row-top { align-items: flex-start; }
+/* F43: the four heart-rate answers on one line */
+.row.row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.row.row-4 .field { margin: 0; }
+.row.row-4 input.w-m { width: 100% !important; min-width: 0; }
 .qhint { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin-left: 6px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--white); font: inherit; font-size: 0.7rem; font-weight: 800; line-height: 1; color: var(--muted); cursor: pointer; vertical-align: 1px; }
 .qhint:hover, .qhint.on { border-color: var(--green); color: var(--green-dark); }
 .qhint.on { background: var(--green-soft); }

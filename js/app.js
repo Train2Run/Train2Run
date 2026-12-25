@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25e';
+  var APP_RELEASE = '2026-12-25f';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -242,9 +242,14 @@
   /** F39: each fixed help line of the form folds behind a "?" next to its question (a tap shows it, another hides it).
    *  Help lines filled by the code (≈ time a week, PPG, D+…) stay in view. Run once, before the first applyI18n. */
   function setupHints() {
-    $all('#setupForm .field > small.hint[data-i18n]').forEach(function (hint, i) {
+    // F43: a help line filled by the code but marked data-q (≈ time a week) joins its question's "?"
+    $all('#setupForm .field > small.hint[data-i18n], #setupForm .field > small.hint[data-q]').forEach(function (hint, i) {
       var field = hint.parentNode, lbl = field.querySelector(':scope > .lbl, :scope > span');
       if (!lbl) return;
+      var had = lbl.querySelector('.qhint');
+      hint.id = hint.id || 'qh' + i;
+      hint.classList.add('q-off');
+      if (had) { had.setAttribute('aria-controls', had.getAttribute('aria-controls') + ' ' + hint.id); return; }
       if (lbl.hasAttribute('data-i18n')) { // keep the button when the label's text changes language
         var inner = document.createElement('span');
         inner.setAttribute('data-i18n', lbl.getAttribute('data-i18n'));
@@ -390,7 +395,7 @@
         esc(t(eSrcKey(e.source))) + ')</span>' +
         '<br><span class="muted">' + esc(short ? t('eDoes_' + Calc.eProfile(e.index)) : t('eNoEffect')) + '</span>';
     } else {
-      h = '<span class="muted">' + esc(t(short ? 'eNoneShort' : 'eNone')) + '</span>';
+      // F43: no index yet says nothing here ("Your plan at a glance" has the line); only a problem shows
       if (e.races && e.races.error === 'incoherent') h = '<span class="err">' + esc(t('eErrRaces')) + '</span><br>' + h;
       if (e.races && e.races.error === 'hilly') h = '<span class="err">' + esc(t('eErrHilly', { r: e.races.hilly.map(function (x) {
         return t('d' + x.key) + ' (D+ ' + Math.round(x.dplus) + ' m)'; }).join(', ') })) + '</span><br>' + h;
@@ -398,7 +403,8 @@
     // A test filled in but not usable: say why (the races, if any, give the index meanwhile)
     var te = e.index === null ? e.test : e.source !== 'test' ? Calc.testIndex(state.profile.e3, state.profile.e12) : null;
     if (te && te.error) h = '<span class="err">' + esc(t('eErr_' + te.error)) + '</span><br>' + h;
-    el.innerHTML = h;
+    el.innerHTML = h.replace(/<br>$/, '');
+    el.hidden = !h;
     var ef = $('#eFoldVal');
     var bad = (te && te.error) || (e.races && e.races.error);
     if (ef) ef.textContent = e.index !== null ? t('eShort', { i: e.index }) : bad ? t('eCheck') : t('optional');
@@ -482,7 +488,7 @@
   /* ---------- Step 2: recent races (only those filled, "+ 10 km" to add one) and the folded blocks ---------- */
   // Before the first plan: one race, 5 km by default, with a distance switch (racePick). Once the plan is
   // built, updated or opened: only the races filled in, the others "+ 10 km" below (raceShown: added since).
-  var RACES = ['5k', '10k', 'half', 'marathon'], raceShown = {}, racePick = '5k', raceMore = false;
+  var RACES = ['5k', '10k', 'half', 'marathon'], raceShown = {}, racePick = '5k', raceMore = false, raceAddOpen = false;
   function raceFilled(k) {
     var p = state.profile, a = k === 'cooper' ? [p.halfCooper, p.cooper] : [p['t' + k], p['d' + k]];
     return a.some(function (v) { return String(v === undefined || v === null ? '' : v).trim() !== ''; });
@@ -507,6 +513,9 @@
     var h = chips.length ? '<div class="race-chips"><span class="muted small">' + esc(t(any ? 'raceAddMore' : 'raceAddFirst')) + '</span>' +
       chips.map(function (k) { return '<button type="button" class="race-chip" data-add-race="' + k + '">+ ' + esc(t('d' + k)) + '</button>'; }).join('') + '</div>' : '';
     if (!raceShown.cooper) h += '<button type="button" class="link small" data-add-race="cooper">' + esc(t('raceAddCooper')) + '</button>';
+    // F43: once a race is in view, the other races and the Cooper test fold behind one link
+    if (any && h && !raceAddOpen) h = '<button type="button" class="link small" data-race-more>' +
+      esc(t(chips.length && !raceShown.cooper ? 'raceAddAll' : chips.length ? 'raceAddRace' : 'raceAddCooperOnly')) + '</button>';
     $('#raceAdd').innerHTML = h;
     $('#timeHint').hidden = !any;
   }
@@ -533,10 +542,10 @@
     if (inp) inp.focus();
   }
   /** Plan built, updated or opened: only the races filled in stay shown. */
-  function resetRaces() { raceShown = {}; raceMore = false; }
+  function resetRaces() { raceShown = {}; raceMore = false; raceAddOpen = false; }
   function renderFolds() {
     var p = state.profile, n = ['weight', 'hrMax', 'hrLT1', 'hrLT2'].filter(function (k) { return String(p[k] || '').trim() !== ''; }).length;
-    $('#hrFoldCount').textContent = n ? t('foldFilled', { n: n }) : t('optional');
+    if ($('#hrFoldCount')) $('#hrFoldCount').textContent = n ? t('foldFilled', { n: n }) : t('optional');
     var m = maxWeekly();
     $('#maxFoldVal').textContent = m ? Calc.fmtMinutes(m) : t('optional');
   }
@@ -2986,11 +2995,13 @@
       var q = e.target.closest('.qhint');
       if (!q) return;
       e.preventDefault();
-      var h = document.getElementById(q.getAttribute('aria-controls')), on = h.classList.toggle('q-off') === false;
+      var ids = q.getAttribute('aria-controls').split(' '), on = q.getAttribute('aria-expanded') !== 'true';
+      ids.forEach(function (id) { var h = document.getElementById(id); if (h) h.classList.toggle('q-off', !on); });
       q.setAttribute('aria-expanded', on);
       q.classList.toggle('on', on);
     });
     $('#raceAdd').addEventListener('click', function (e) {
+      if (e.target.closest('[data-race-more]')) { raceAddOpen = true; renderRaces(); return; }
       var b = e.target.closest('[data-add-race]');
       if (b) addRace(b.getAttribute('data-add-race'));
     });

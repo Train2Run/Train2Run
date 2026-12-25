@@ -6,7 +6,7 @@
   <title>Train2Run – plan d'entraînement méthode norvégienne</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400..800;1,800&display=swap">
-  <link rel="stylesheet" href="style.css?v=2026-12-25e">
+  <link rel="stylesheet" href="style.css?v=2026-12-25f">
 </head>
 <body>
   <div class="app">
@@ -118,7 +118,7 @@
               <input type="number" min="0" step="1" class="w-m" id="weekKm" data-bind="profile.weekKm" aria-label="km"><span>km</span>
             </div>
             <small class="hint" data-i18n="weekKmHint"></small>
-            <small class="hint" id="weekKmMin"></small>
+            <small class="hint" id="weekKmMin" data-q></small>
           </div>
           <!-- Long runs: the longest run of the last 4 weeks sets the first long run (PRD › Long runs) and counts in the tier -->
           <div class="field"><span class="lbl" data-i18n="lrLabel"></span>
@@ -192,29 +192,24 @@
         </div>
         <label class="field"><span data-i18n="vo2"></span>
           <input type="number" min="0" class="w-m" data-bind="profile.vo2"></label>
-        <!-- F31: endurance index — the 3′ + 12′ test first, else the flat races above -->
-        <details class="fold-card" id="eFold">
-          <summary><span data-i18n="eTitle"></span> <em class="opt" id="eFoldVal"></em></summary>
-          <small class="hint" data-i18n="eHow"></small>
+        <!-- F31: endurance index — the 3′ + 12′ test first, else the flat races above (F43: no fold inside "Refine") -->
+        <div class="field" id="eFold"><span class="lbl" data-i18n="eTestLbl"></span>
           <div class="row">
             <label class="field"><span data-i18n="e3"></span><input type="number" min="0" class="w-m" placeholder="850" data-bind="profile.e3"></label>
             <label class="field"><span data-i18n="e12"></span><input type="number" min="0" class="w-m" placeholder="2900" data-bind="profile.e12"></label>
           </div>
-          <small class="hint" data-i18n="eRacesHint"></small>
+          <small class="hint" data-i18n="eHowShort"></small>
           <p class="small e-result" id="eResult"></p>
-        </details>
-        <details class="fold-card" id="hrFold">
-          <summary><span data-i18n="hrFuelTitle"></span> <em class="opt" id="hrFoldCount"></em></summary>
-          <small class="hint" data-i18n="hrFuelHint"></small>
-          <div class="row">
+        </div>
+        <div class="field" id="hrFold"><span class="lbl" data-i18n="hrLbl"></span>
+          <div class="row row-4">
             <label class="field"><span data-i18n="weight"></span><input type="number" min="0" class="w-m" data-bind="profile.weight"></label>
-          </div>
-          <div class="row">
             <label class="field"><span data-i18n="hrMax"></span><input type="number" min="0" class="w-m" data-bind="profile.hrMax"></label>
             <label class="field"><span data-i18n="hrLT1"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT1"></label>
             <label class="field"><span data-i18n="hrLT2"></span><input type="number" min="0" class="w-m" data-bind="profile.hrLT2"></label>
           </div>
-        </details>
+          <small class="hint" data-i18n="hrHintShort"></small>
+        </div>
         </details>
       </section>
       </section>
@@ -324,11 +319,11 @@
     <main class="panel result" id="result"></main>
   </div>
 
-  <script src="js/i18n.js?v=2026-12-25e"></script>
-  <script src="js/calc.js?v=2026-12-25e"></script>
-  <script src="js/plan.js?v=2026-12-25e"></script>
-  <script src="js/track.js?v=2026-12-25e"></script>
-  <script src="js/outfit.js?v=2026-12-25e"></script>
-  <script src="js/app.js?v=2026-12-25e"></script>
+  <script src="js/i18n.js?v=2026-12-25f"></script>
+  <script src="js/calc.js?v=2026-12-25f"></script>
+  <script src="js/plan.js?v=2026-12-25f"></script>
+  <script src="js/track.js?v=2026-12-25f"></script>
+  <script src="js/outfit.js?v=2026-12-25f"></script>
+  <script src="js/app.js?v=2026-12-25f"></script>
 </body>
 </html>
