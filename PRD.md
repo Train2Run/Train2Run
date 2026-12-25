@@ -621,7 +621,8 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
 - **F38 Simpler next run and weeks (decided 2026-12-25):** what to run and how it went, without opening a window.
   - **Next run card**, top to bottom:
     - day, date and time, "See in the plan", "Previous / Next session" (unchanged);
-    - the session in full: its type, a big line (what and at what pace: "3 × 6′ · 4'52–4'57 /km"; easy runs: "45 min · 5'53–6'42 /km"), a line "49 min · ≈ 8.6 km · HR 144–156 bpm · effort 6/10", then Warm-up / Main set / Recovery / Cool-down (and notes). The planned load stays in the session window;
+    - the session: its type, a big line (what and at what pace: "3 × 6′ · 4'52–4'57 /km"; easy runs: "45 min · 5'53–6'42 /km"), a line "49 min · ≈ 8.6 km · HR 144–156 bpm · effort 6/10". The planned load stays in the session window;
+    - **F42 (decided 2026-12-25):** Warm-up / Main set / Recovery / Cool-down (and notes) fold under a "See the details ▾" link ("Hide the details ▴" once open), unfolded in the card, closed by default, kept open or closed for the visit (next session included). An easy or long run with nothing more than its main line has no link;
     - "Moved (planned on …) · Put it back" and the spacing warning, always in view;
     - **the weather hour by hour on one line** ("Weather in Paris · change city", then 6 h–22 h, the session's span highlighted; tapping an hour makes it the start time). No city yet: the city field and "My location" are on this line. Beyond the forecast: "Forecast available from …";
     - "My feedback" (Done, RPE, actual duration, note), as in the session window. A session rated in the card stays in it;

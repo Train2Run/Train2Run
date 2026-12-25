@@ -488,6 +488,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .nr-what2 { margin-top: 8px; }
 .nr-main { font-size: 1.2rem; font-weight: 800; margin: 4px 0 0; line-height: 1.25; }
 .nr-meta { margin: 2px 0 0; font-size: 0.85rem; }
+.nr-more { display: inline-block; margin-top: 6px; font-weight: 700; }
+.nr-steps[hidden] { display: none; }
 .nr-steps { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; margin: 10px 0 0; padding: 10px 12px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); font-size: 0.88rem; }
 .nr-steps dt { color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding-top: 2px; }
 .nr-steps dd { margin: 0; }

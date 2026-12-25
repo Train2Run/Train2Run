@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25c';
+  var APP_RELEASE = '2026-12-25d';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -1547,6 +1547,7 @@
   /** F38: the next-run card. What to run first (the session in full, the weather hour by hour, my feedback), then one
    *  row of actions (move, start time, outfit, fuel), each opening its panel under the row. */
   var nrPanel = ''; // the open panel: 'move' | 'time' | 'outfit' | 'fuel' (this visit only)
+  var nrDetail = false; // F42: the session's steps unfolded in the card (this visit only)
   var NR_STEPS = ['f_warmup', 'f_main', 'f_rec', 'f_cd', 'f_note'];
   function nextRunHtml(plan) {
     var list = upcoming(plan);
@@ -1571,7 +1572,12 @@
       ' <button type="button" class="link small nr-inplan" data-in-plan="' + id + '">' + esc(t('nrInPlan')) + '</button></div>' +
       '<div class="nr-what2"><span class="tag tag-' + calType(s) + '">' + esc(t('n_' + s.type)) + '</span></div>' +
       '<p class="nr-main">' + esc(nrMain(s)) + '</p><p class="nr-meta muted">' + esc(nrMeta(s)) + '</p>' +
-      (steps.length ? '<dl class="nr-steps">' + steps.map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>' : '');
+      // F42: the steps folded under "See the details" (kept open or closed for the visit); an easy or long run with
+      // nothing more than its main line has no link
+      (steps.length && !(steps.length === 1 && steps[0][0] === 'f_main' && (s.type === 'E' || s.type === 'L'))
+        ? '<button type="button" class="link small nr-more" data-nr-more aria-expanded="' + nrDetail + '" aria-controls="nrSteps">' + esc(t(nrDetail ? 'nrLess' : 'nrMore')) + '</button>' +
+          '<dl class="nr-steps" id="nrSteps"' + (nrDetail ? '' : ' hidden') + '>' + steps.map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>'
+        : '');
     // Moved, or next to another hard day: always in view
     var warn = spacingWarn(s);
     if (s.home) h += '<p class="small nr-moved">' + esc(t('nrMoved', { d: dayText(s.home) })) + ' <button type="button" class="link small" data-nr-unmove="' + id + '">' + esc(t('nrUnmove')) + '</button></p>';
@@ -1944,9 +1950,15 @@
   /** V4 actions, in the plan and in a session window. */
   function bindNextRun() {
     document.addEventListener('click', function (e) {
-      var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry],[data-nr-hour],[data-nr-panel]');
+      var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry],[data-nr-hour],[data-nr-panel],[data-nr-more]');
       if (!el || !state.plan) return;
-      if (el.hasAttribute('data-nr-panel')) toggleNrPanel(el.getAttribute('data-nr-panel'));
+      if (el.hasAttribute('data-nr-more')) { // F42: no re-render
+        nrDetail = !nrDetail;
+        var dl = document.getElementById('nrSteps');
+        if (dl) dl.hidden = !nrDetail;
+        el.setAttribute('aria-expanded', nrDetail);
+        el.textContent = t(nrDetail ? 'nrLess' : 'nrMore');
+      } else if (el.hasAttribute('data-nr-panel')) toggleNrPanel(el.getAttribute('data-nr-panel'));
       else if (el.hasAttribute('data-nr-hour')) setSessTime(el.getAttribute('data-sid'), el.getAttribute('data-nr-hour'));
       else if (el.hasAttribute('data-nr-nav')) { nrFocus = null; nrPick += +el.getAttribute('data-nr-nav'); renderResult(); }
       else if (el.hasAttribute('data-nr-usual')) { state.next.time = el.getAttribute('data-nr-usual'); nrChanged(); }
