@@ -667,6 +667,14 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - "Your plan at a glance": the chance row's details no longer repeat the big "65 %" under the row; they start with the sentence ("Possible — …"). The follow card (plan built) keeps the big number.
   - Step 3: "Runs a week", with "on these days" right under it as part of the same question; "Strength / PPG a week"; "Max time a week" no longer repeats its value in the label (the "Refine" line gives it).
 
+- **F45 Weeks easier to read in the charts (decided 2026-12-25):** "Load per week" and "Distance and time per week" (Progress › My load).
+  - Under each "W4", a second, lighter line gives the week's first day ("Jan 18"). Labels are thinned out to fit the width (every week on a computer, one in two or three on a phone).
+  - The current plan week is framed (dark green outline over the phase bands), with a "This week" pill at the top; its label and date are green and bold and always shown. In the distance chart its three points are a little bigger. Before the plan starts and after the race, no week is framed.
+  - Tooltips give the week's dates: "Week 4 (Jan 18 – Jan 24) · …".
+  - The table under the charts highlights the current week's row.
+
+- **F46 Today in the weeks (decided 2026-12-25):** in Plan › Weeks, today's date ("Fri 25") is framed in green (outline and light green background) on its row, rest days included, to find today at a glance.
+
 ## Data
 All data stays on the user's computer (browser storage). No account, no server.
 - **Race:** name, date, distance, target time, D+, start date, duration in weeks, and which of the two the user typed.

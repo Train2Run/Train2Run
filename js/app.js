@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25g';
+  var APP_RELEASE = '2026-12-25i';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -2104,19 +2104,57 @@
         '<text x="' + (L - 6) + '" y="' + (y + 4) + '" class="ax" text-anchor="end">' + esc(num(v)) + '</text>';
     }
     var gw = (W - L) / n, every = Math.ceil(n / 12);
-    for (var i = 0; i < n; i++) {
+    for (var i = 0; label && i < n; i++) {
       if (i % every && i !== n - 1) continue;
       g += '<text x="' + (L + gw * (i + 0.5)) + '" y="' + (H - 8) + '" class="ax" text-anchor="middle">' + esc(label(i)) + '</text>';
     }
     return g;
   }
+  /** F45: the plan week holding today, or -1 before the plan starts and after the race. */
+  function liveWeek(plan) {
+    var w = plan.weeks, today = todayIso();
+    if (!w.length || today < w[0].firstDay || today > w[w.length - 1].end) return -1;
+    return curWeekIndex(plan);
+  }
+  /** F45: week labels on two lines, "W4" and the week's first day; thinned out to fit, the current week always shown. */
+  function weekAxis(weeks, L, gw, H, cur) {
+    var every = Math.max(1, Math.ceil(42 / gw)), shown = cur >= 0 ? [cur] : [], g = '';
+    for (var i = 0; i < weeks.length; i++) {
+      if (i === cur || (i % every && i !== weeks.length - 1)) continue;
+      if (shown.every(function (j) { return Math.abs(i - j) >= every; })) shown.push(i);
+    }
+    shown.forEach(function (i) {
+      var x = (L + gw * (i + 0.5)).toFixed(1), c = i === cur ? ' ax-cur' : '';
+      g += '<text x="' + x + '" y="' + (H - 21) + '" class="ax' + c + '" text-anchor="middle">' + esc((LANG === 'fr' ? 'S' : 'W') + weeks[i].index) + '</text>' +
+        '<text x="' + x + '" y="' + (H - 8) + '" class="ax ax-date' + c + '" text-anchor="middle">' + esc(fmtShort(weeks[i].firstDay)) + '</text>';
+    });
+    return g;
+  }
+  /** F45: the current week's column, framed over the phase bands (drawn under the data) ... */
+  function curColumn(cur, L, gw, T, ih) {
+    return cur < 0 ? '' : '<rect class="cur-col" x="' + (L + gw * cur + 1).toFixed(1) + '" y="' + (T - 18) + '" width="' + Math.max(0, gw - 2).toFixed(1) +
+      '" height="' + (ih + 18) + '" rx="4"/>';
+  }
+  /** ... and its "This week" pill on top of the phase strip (drawn last). */
+  function pillBox(cur, L, gw, xMax) {
+    if (cur < 0) return null;
+    var w = t('chartNow').length * 5.8 + 14;
+    return { x: Math.max(L, Math.min(xMax - w, L + gw * (cur + 0.5) - w / 2)), w: w };
+  }
+  function curPill(cur, L, gw, T, xMax) {
+    if (cur < 0) return '';
+    var lbl = t('chartNow'), b = pillBox(cur, L, gw, xMax), w = b.w, x = b.x;
+    return '<rect class="cur-pill" x="' + x.toFixed(1) + '" y="' + (T - 19) + '" width="' + w.toFixed(1) + '" height="15" rx="7.5"/>' +
+      '<text class="cur-pill-t" x="' + (x + w / 2).toFixed(1) + '" y="' + (T - 8) + '" text-anchor="middle">' + esc(lbl) + '</text>';
+  }
+  function weekSpan(w) { return t('week', { n: w.index }) + ' (' + fmtShort(w.firstDay) + ' – ' + fmtShort(w.end) + ')'; }
   function legendHtml() {
     return '<div class="legend"><span><i style="background:' + C_PLAN + '"></i>' + esc(t('trPlanned')) + '</span><span><i style="background:' + C_ACT + '"></i>' + esc(t('trActual')) + '</span></div>';
   }
   /* Phase bands behind a weekly chart: general, specific, taper (race week included), light green getting
      darker towards the race, with the phase name in a header strip above the plot (needs T ≥ 20). */
   var PHASE_FILL = { general: '#eef7f1', specific: '#dbeee2', taper: '#c5e3cf' };
-  function phaseBands(phases, L, gw, T, ih) {
+  function phaseBands(phases, L, gw, T, ih, avoid) {
     var bands = [], cur = null;
     phases.forEach(function (ph, i) {
       ph = ph === 'race' ? 'taper' : PHASE_FILL[ph] ? ph : 'general';
@@ -2125,9 +2163,17 @@
     return bands.map(function (b) {
       var x = L + gw * b.from, w = gw * (b.to - b.from + 1), full = t('phc_' + b.ph), short = t('phs_' + b.ph);
       var lbl = w >= full.length * 7.5 + 8 ? full : w >= short.length * 7.5 + 6 ? short : ''; // ~7.5 px per capital at 10 px
+      var lx = x + w / 2;
+      // F45: the "This week" pill sits on the strip: the phase name moves to the band's free side, or goes
+      if (lbl && avoid && lx + lbl.length * 3.75 > avoid.x && lx - lbl.length * 3.75 < avoid.x + avoid.w) {
+        var left = [x, Math.min(x + w, avoid.x)], right = [Math.max(x, avoid.x + avoid.w), x + w];
+        var side = right[1] - right[0] >= left[1] - left[0] ? right : left, room = side[1] - side[0];
+        var fit = room >= full.length * 7.5 + 8 ? full : room >= short.length * 7.5 + 6 ? short : '';
+        lbl = fit; lx = (side[0] + side[1]) / 2;
+      }
       return '<rect x="' + (x + 1).toFixed(1) + '" y="' + (T - 18) + '" width="' + Math.max(0, w - 2).toFixed(1) + '" height="' + (ih + 18) +
         '" rx="4" fill="' + PHASE_FILL[b.ph] + '"><title>' + esc(t('phc_' + b.ph)) + '</title></rect>' +
-        (lbl ? '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (T - 6) + '" class="phlbl" text-anchor="middle">' + esc(lbl) + '</text>' : '');
+        (lbl ? '<text x="' + lx.toFixed(1) + '" y="' + (T - 6) + '" class="phlbl" text-anchor="middle">' + esc(lbl) + '</text>' : '');
     }).join('');
   }
   /* Distance & time per week: target km on the left axis, running time and quality time on the right axis.
@@ -2143,10 +2189,10 @@
     var weeks = plan.weeks, n = weeks.length;
     var D = weeks.map(function (w) { var r = weekRun(w); return { index: w.index, km: w.km, run: r.run, work: r.work, pct: r.pct }; });
     var hasKm = D.every(function (d) { return typeof d.km === 'number'; });
-    var H = 230, L = hasKm ? 40 : 12, R = 50, B = 26, T = 22, ih = H - T - B, pw = W - L - R, gw = pw / n;
+    var H = 242, L = hasKm ? 40 : 12, R = 50, B = 38, T = 22, ih = H - T - B, pw = W - L - R, gw = pw / n, cur = liveWeek(plan);
     var kStep = stepFor(Math.max.apply(null, D.map(function (d) { return d.km || 0; })), [2, 5, 10, 15, 20, 25, 30, 40, 50]);
     var mStep = stepFor(Math.max.apply(null, D.map(function (d) { return d.run; })), [15, 30, 45, 60, 90, 120, 150, 180]);
-    var g = phaseBands(weeks.map(function (w) { return w.phase; }), L, gw, T, ih);
+    var g = phaseBands(weeks.map(function (w) { return w.phase; }), L, gw, T, ih, pillBox(cur, L, gw, L + pw)) + curColumn(cur, L, gw, T, ih);
     for (var k = 0; k <= 4; k++) {
       var y = T + ih - ih * k / 4;
       g += '<line x1="' + L + '" x2="' + (L + pw) + '" y1="' + y + '" y2="' + y + '" class="grid' + (k ? '' : ' base') + '"/>';
@@ -2156,11 +2202,8 @@
     // Axis titles: which axis is which
     if (hasKm) g += '<text x="' + (L - 6) + '" y="' + (T - 10) + '" class="ax ax-t" text-anchor="end">km</text>';
     g += '<text x="' + (L + pw + 6) + '" y="' + (T - 10) + '" class="ax ax-t">' + esc(t('volDurAxis')) + '</text>';
-    var every = Math.ceil(n / 12);
-    for (var i = 0; i < n; i++) {
-      if (i % every && i !== n - 1) continue;
-      g += '<text x="' + (L + gw * (i + 0.5)) + '" y="' + (H - 8) + '" class="ax" text-anchor="middle">' + esc((LANG === 'fr' ? 'S' : 'W') + D[i].index) + '</text>';
-    }
+    g += weekAxis(weeks, L, gw, H, cur);
+
     var series = [];
     if (hasKm) series.push({ key: 'km', max: kStep * 4, color: C_KM, label: t('trKmCol') });
     series.push({ key: 'run', max: mStep * 4, color: C_RUN, label: t('trRunCol') });
@@ -2171,6 +2214,7 @@
       g += '<polyline points="' + p.map(function (q) { return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ') +
         '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
       g += '<circle cx="' + p[n - 1][0].toFixed(1) + '" cy="' + p[n - 1][1].toFixed(1) + '" r="4" fill="' + s.color + '" stroke="#fff" stroke-width="2"/>';
+      if (cur >= 0 && cur !== n - 1) g += '<circle cx="' + p[cur][0].toFixed(1) + '" cy="' + p[cur][1].toFixed(1) + '" r="5" fill="' + s.color + '" stroke="#fff" stroke-width="2"/>';
       s.p = p;
       starts.push({ x: p[0][0], p: p, label: s.label, color: s.color });
     });
@@ -2208,32 +2252,33 @@
           Calc.fmtMinutes(Math.round(d.work)) + ' (' + d.pct + ' % ' + t('volOfRun') + ')';
         var cx = s.p[i][0].toFixed(1), cy = s.p[i][1].toFixed(1);
         g += '<g class="pt"><circle class="pt-hit" cx="' + cx + '" cy="' + cy + '" r="8"/><circle class="pt-dot" cx="' + cx + '" cy="' + cy +
-          '" r="4" fill="' + s.color + '"/><title>' + esc(t('week', { n: d.index }) + ' · ' + s.label + (LANG === 'fr' ? ' : ' : ': ') + val) + '</title></g>';
+          '" r="4" fill="' + s.color + '"/><title>' + esc(weekSpan(weeks[i]) + ' · ' + s.label + (LANG === 'fr' ? ' : ' : ': ') + val) + '</title></g>';
       });
     });
     var leg = series.map(function (s) {
       return '<span><i style="background:' + s.color + '"></i>' + esc(s.label) + ' <span class="muted">(' + esc(t(s.key === 'km' ? 'volLeft' : 'volRight')) + ')</span></span>';
     }).join('');
+    g += curPill(cur, L, gw, T, L + pw);
     return '<h3 class="sec">' + esc(t('volTitle')) + '</h3><div class="legend">' + leg + '</div>' +
       '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('volTitle')) + '">' + g + '</svg>';
   }
   function trackHtml(plan) {
     var S = Track.series(plan, state.feedback), n = S.length;
     // Drawn at the panel's real width so text stays at its true size.
-    var W = Math.max(300, Math.min(900, ($('#result').clientWidth || 680) - 42)), H = 228, L = 48, B = 26, T = 28, ih = H - T - B, gw = (W - L) / n;
-    var weekLbl = function (i) { return (LANG === 'fr' ? 'S' : 'W') + S[i].index; };
+    var W = Math.max(300, Math.min(900, ($('#result').clientWidth || 680) - 42)), H = 240, L = 48, B = 38, T = 28, ih = H - T - B, gw = (W - L) / n, cur = liveWeek(plan);
     var anyRated = S.some(function (x) { return x.rated; });
     var lastRated = -1;
     S.forEach(function (x, i) { if (x.rated) lastRated = i; });
     var tip = function (x) {
-      return t('week', { n: x.index }) + ' · ' + t('trPlanned') + ' ' + num(x.planned) + ' · ' + t('trActual') + ' ' + (x.rated ? num(x.actual) : '–') +
+      return weekSpan({ index: x.index, firstDay: x.start, end: x.end }) + ' · ' + t('trPlanned') + ' ' + num(x.planned) + ' · ' + t('trActual') + ' ' + (x.rated ? num(x.actual) : '–') +
         ' · ' + t('trDone') + ' ' + x.done + '/' + x.count;
     };
 
     // Weekly bars: planned and actual side by side, 2px gap.
     var max = niceMax(Math.max.apply(null, S.map(function (x) { return Math.max(x.planned, x.actual); })));
     var bw = Math.max(3, Math.min(16, (gw - 8) / 2 - 1));
-    var bars = phaseBands(S.map(function (x) { return x.phase; }), L, gw, T, ih) + chartFrame(max, W, H, L, B, T, n, weekLbl);
+    var bars = phaseBands(S.map(function (x) { return x.phase; }), L, gw, T, ih, pillBox(cur, L, gw, W)) + curColumn(cur, L, gw, T, ih) + chartFrame(max, W, H, L, B, T, n, null) +
+      weekAxis(plan.weeks, L, gw, H, cur);
     S.forEach(function (x, i) {
       var cx = L + gw * (i + 0.5), hp = ih * x.planned / max, ha = ih * x.actual / max;
       bars += '<path d="' + topRounded(cx - bw - 1, T + ih - hp, bw, hp, 4) + '" fill="' + C_PLAN + '"/>';
@@ -2244,6 +2289,7 @@
     var tot = S[n - 1], doneN = S.reduce(function (a, x) { return a + x.done; }, 0), cnt = S.reduce(function (a, x) { return a + x.count; }, 0);
     var h = anyRated ? '<p>' + esc(t('trSummary', { a: num(tot.cumActual), p: num(tot.cumPlanned), pct: Math.round(tot.cumActual / tot.cumPlanned * 100), d: doneN, n: cnt })) + '</p>'
       : '<div class="box ok">' + esc(t('trEmpty')) + '</div>';
+    bars += curPill(cur, L, gw, T, W);
     h += '<h3 class="sec">' + esc(t('trWeek')) + '</h3>' + legendHtml() +
       '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(t('trWeek')) + '">' + bars + '</svg>';
     h += volChartHtml(plan, W);
@@ -2253,7 +2299,7 @@
       '</th><th>' + esc(t('trDone')) + '</th><th>' + esc(t('trCum')) + '</th></tr>';
     S.forEach(function (x, i) {
       var r = weekRun(plan.weeks[i]);
-      h += '<tr><td><span class="nw">' + esc(t('week', { n: x.index })) + '</span> <span class="muted nw">' + esc(fmtShort(x.start)) + '</span></td><td class="nw">' + esc(Calc.fmtMinutes(r.run)) +
+      h += '<tr' + (i === cur ? ' class="cur-row"' : '') + '><td><span class="nw">' + esc(t('week', { n: x.index })) + '</span> <span class="muted nw">' + esc(fmtShort(x.start)) + '</span></td><td class="nw">' + esc(Calc.fmtMinutes(r.run)) +
         '</td><td class="nw">' + esc(Calc.fmtMinutes(Math.round(r.work))) + ' <span class="muted">(' + r.pct + ' %)</span></td><td class="nw">' + esc(fmtKm(plan.weeks[i]) || '–') +
         '</td><td>' + num(x.planned) + '</td><td>' +
         (x.rated ? '<b>' + num(x.actual) + '</b>' : '–') + '</td><td>' + x.done + '/' + x.count + '</td><td class="muted">' + num(x.cumPlanned) +
