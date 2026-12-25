@@ -99,7 +99,7 @@ var I18N = {
     emptyText: 'Train2Run turns your race goal, your recent races and your available days into a repeatable Norwegian-method week, with clear sessions, paces and training load.',
     tabNext: 'Next run', tabNextDot: 'Something is waiting for you here', tabPlan: 'Plan', tabPaces: 'Paces & HR', tabProgress: 'Progress',
     nextNone: 'No run left before the race.', nextAfterRace: 'Your plan is over. Well done! Build the next one from ⋯ → New plan.',
-    viewLabel: 'Plan view', viewList: 'List', viewMonth: 'Month',
+    viewLabel: 'Plan view', viewList: 'Weeks', viewMonth: 'Month',
     progLoad: 'Your training load', progPaces: 'Your paces and HR',
     outdated: 'Your inputs changed since this plan was built.', rebuild: 'Rebuild',
     outdatedModel: 'The pace rules changed since this plan was built.',
@@ -351,7 +351,10 @@ var I18N = {
     nrWhy_intense: 'intense', nrWhy_long: 'long run', nrWhy_race: 'race',
     nrHours: 'Hour by hour: tap an hour to start then', nrHourAria: '{h}, feels like {t} °C, {w}',
     nrDress: 'Prepare my outfit with Dress2Run', nrFuel: 'Prepare my fuel with Fuel2Run', nrShort: 'Short session: drinking to thirst is often enough.',
-    nrCredit: 'Weather: Open-Meteo.com', nrDetails: 'See the session', nrInPlan: 'See in the plan'
+    nrCredit: 'Weather: Open-Meteo.com', nrDetails: 'See the session', nrInPlan: 'See in the plan',
+    nrActMove: 'Move', nrActTime: 'Time', nrActOutfit: 'Outfit', nrActFuel: 'Fuel', nrHr: 'HR {v}', nrEffort: 'effort {e}/10',
+    nrWxAt: 'Weather in {c}', nrPickCity: 'Choose a city on the weather line above.',
+    wkDone: 'Done: {s}', wkThis: 'This week'
   },
   fr: {
     tagline: "Quel programme d'entraînement pour préparer ma course ?",
@@ -452,7 +455,7 @@ var I18N = {
     emptyText: "Train2Run transforme ton objectif, tes courses récentes et tes jours disponibles en une semaine type répétable selon la méthode norvégienne, avec des séances, des allures et une charge claires.",
     tabNext: 'Prochaine sortie', tabNextDot: 'Quelque chose t\'attend ici', tabPlan: 'Plan', tabPaces: 'Allures & FC', tabProgress: 'Progression',
     nextNone: 'Plus de sortie avant la course.', nextAfterRace: 'Ton plan est terminé, bravo ! Prépare le suivant depuis ⋯ → Nouveau plan.',
-    viewLabel: 'Affichage du plan', viewList: 'Liste', viewMonth: 'Mois',
+    viewLabel: 'Affichage du plan', viewList: 'Semaines', viewMonth: 'Mois',
     progLoad: "Ta charge d'entraînement", progPaces: 'Tes allures et ta FC',
     outdated: 'Tes infos ont changé depuis la création de ce plan.', rebuild: 'Reconstruire',
     outdatedModel: 'Les règles d\'allure ont changé depuis la création de ce plan.',
@@ -704,7 +707,10 @@ var I18N = {
     nrWhy_intense: 'intense', nrWhy_long: 'sortie longue', nrWhy_race: 'compét',
     nrHours: 'Heure par heure : touche une heure pour partir à ce moment-là', nrHourAria: '{h}, ressenti {t} °C, {w}',
     nrDress: 'Préparer ma tenue avec Dress2Run', nrFuel: 'Préparer mon ravito avec Fuel2Run', nrShort: 'Séance courte : boire à ta soif suffit souvent.',
-    nrCredit: 'Météo : Open-Meteo.com', nrDetails: 'Voir la séance', nrInPlan: 'Voir dans le plan'
+    nrCredit: 'Météo : Open-Meteo.com', nrDetails: 'Voir la séance', nrInPlan: 'Voir dans le plan',
+    nrActMove: 'Déplacer', nrActTime: 'Heure', nrActOutfit: 'Tenue', nrActFuel: 'Ravito', nrHr: 'FC {v}', nrEffort: 'effort {e}/10',
+    nrWxAt: 'Météo à {c}', nrPickCity: 'Choisis une ville sur la ligne météo, plus haut.',
+    wkDone: 'Fait : {s}', wkThis: 'Cette semaine'
   }
 };
 

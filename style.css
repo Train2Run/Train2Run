@@ -150,12 +150,23 @@ input:disabled { background: var(--grey-soft); color: var(--muted); }
 .phase-taper { background: var(--grey-soft); color: var(--grey); }
 .phase-race { background: var(--red-soft); color: var(--red-ink); }
 
-.sess { border-top: 1px solid var(--line); }
-.sess:first-child { border-top: 0; }
-.sess summary, .sess .line { display: grid; grid-template-columns: 74px 128px 1fr auto; gap: 10px; align-items: center; padding: 8px 12px; cursor: pointer; list-style: none; }
-.sess .line { cursor: default; }
-.sess summary::-webkit-details-marker { display: none; }
-.sess summary:hover { background: var(--page); }
+/* F38 "Weeks" view: one row a day (rest days too); the row opens the session, the box on the right marks it done */
+.week-head .wk-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.wk-chip { font-size: 0.78rem; font-weight: 700; padding: 2px 8px; border-radius: 99px; background: var(--white); border: 1px solid var(--line); white-space: nowrap; }
+.wk-cur { font-size: 0.7rem; font-weight: 700; background: var(--green); color: var(--white); padding: 1px 8px; border-radius: 99px; margin-left: 6px; vertical-align: 1px; }
+details.week.is-cur { border-color: var(--green-line); }
+.wk-more { margin: 0; padding: 5px 12px; font-size: 0.78rem; border-bottom: 1px solid var(--line); }
+.sess { display: flex; align-items: center; border-top: 1px solid var(--line); }
+.wk-more + .sess { border-top: 0; }
+.sess-open { flex: 1; min-width: 0; display: grid; grid-template-columns: 64px 120px 1fr auto; gap: 10px; align-items: center; padding: 8px 4px 8px 12px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sess-open:hover { background: var(--page); }
+.sess.rest { display: grid; grid-template-columns: 64px 1fr; gap: 10px; padding: 5px 12px; background: var(--page); }
+.sess.rest .tag-rest { justify-self: start; }
+.sess.is-today .day { color: var(--green-dark); font-weight: 800; }
+.sess-done { display: flex; align-items: center; justify-content: center; width: 44px; align-self: stretch; cursor: pointer; }
+.sess-done input { width: 20px; height: 20px; accent-color: var(--green); cursor: pointer; }
+.sess.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { from { background: var(--green-soft); } to { background: transparent; } }
 .sess .day { color: var(--muted); font-size: 0.85rem; }
 .sess .what { font-size: 0.88rem; min-width: 0; }
 .sess .dur { font-weight: 700; font-size: 0.88rem; white-space: nowrap; }
@@ -166,14 +177,17 @@ input:disabled { background: var(--grey-soft); color: var(--muted); }
 .tag-SPR { background: var(--orange-soft); border-color: var(--orange-line); color: var(--orange-ink); }
 .tag-PPG { background: var(--grey-soft); border-color: var(--grey); color: var(--grey); }
 .tag-rest { background: transparent; border-color: var(--line-strong); color: var(--muted); font-weight: 600; }
-.sess.rest .what, .sess.rest .day { color: var(--muted); }
+.sess.rest .day { color: var(--muted); }
 .detail { padding: 4px 12px 12px 96px; }
 .detail dl { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; margin: 0; font-size: 0.86rem; }
 .detail dt { color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding-top: 2px; }
 .detail dd { margin: 0; }
 @media (max-width: 640px) {
-  .sess summary, .sess .line { grid-template-columns: 58px 1fr auto; }
-  .sess .what { grid-column: 2 / 4; grid-row: 2; }
+  .sess-open { grid-template-columns: 52px 1fr auto; gap: 4px 10px; }
+  .sess-open .tag { justify-self: start; }
+  .sess-open .what { grid-column: 2 / 4; grid-row: 2; }
+  .sess.rest { grid-template-columns: 52px 1fr; }
+  .week-head .wk-chips { margin-left: 0; flex-basis: 100%; }
   .detail { padding-left: 12px; }
   .detail dl { grid-template-columns: 1fr; }
   .detail dd { margin-bottom: 4px; }
@@ -273,7 +287,8 @@ button:disabled { opacity: 0.4; cursor: default; }
 .fb-load { margin-top: 6px; color: var(--green-dark); font-weight: 700; font-size: 0.82rem; }
 .chk { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; cursor: pointer; }
 .chk input { width: 18px; height: 18px; accent-color: var(--green); }
-.sess.is-done summary .what { color: var(--muted); }
+.sess.is-done .what, .sess.is-done .dur { color: var(--muted); }
+.sess.is-done .tag { opacity: 0.6; }
 .detail.in-modal { padding: 0; }
 .modal.wide { max-width: 620px; max-height: calc(100vh - 32px); overflow: auto; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -469,6 +484,30 @@ button:disabled { opacity: 0.4; cursor: default; }
 .nr-usual .seg { flex: 0 0 auto; }
 .nr-usual .seg button { white-space: nowrap; }
 .nr-usual input { border: 1px solid var(--line-strong); border-radius: var(--radius-small); padding: 4px 6px; font: inherit; font-size: 0.85rem; }
+/* F38: the card shows the session in full, the weather hour by hour on one line, my feedback, then a row of actions */
+.nr-what2 { margin-top: 8px; }
+.nr-main { font-size: 1.2rem; font-weight: 800; margin: 4px 0 0; line-height: 1.25; }
+.nr-meta { margin: 2px 0 0; font-size: 0.85rem; }
+.nr-steps { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; margin: 10px 0 0; padding: 10px 12px; background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); font-size: 0.88rem; }
+.nr-steps dt { color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; padding-top: 2px; }
+.nr-steps dd { margin: 0; }
+.nr-card > .nr-moved { margin-top: 8px; }
+.nr-card > .box.warn { margin: 8px 0 0; }
+.nr-wxl { margin-top: 10px; }
+.nr-wxl-t { margin: 0 0 4px; }
+.nr-wxl-t .ico { width: 14px; height: 14px; vertical-align: -2px; margin-right: 2px; }
+.nr-wxl .nr-hours-box { margin: 0; }
+.nr-card .fb { background: var(--white); margin-top: 10px; }
+.nr-acts { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.nr-act { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border: 1px solid var(--green-line); border-radius: var(--radius); background: var(--white); font: inherit; font-size: 0.8rem; font-weight: 700; color: var(--green-dark); cursor: pointer; }
+.nr-act:hover { border-color: var(--green); }
+.nr-act.on { background: var(--green); border-color: var(--green); color: var(--white); }
+.nr-act.on .ico { color: var(--white); }
+.nr-panel { margin-top: 8px; display: grid; gap: 8px; }
+.nr-panel[hidden] { display: none; }
+.nr-panel > * { grid-area: auto; min-width: 0; } /* not the session grid's named areas */
+.nr-panel .nr-usual { margin-top: 0; }
+@media (max-width: 480px) { .nr-steps { grid-template-columns: 1fr; gap: 2px; } .nr-steps dd { margin-bottom: 4px; } }
 .tiny { font-size: 0.7rem; margin: 6px 0 0; }
 #printArea { display: none; }
 

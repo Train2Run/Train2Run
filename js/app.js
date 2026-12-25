@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25';
+  var APP_RELEASE = '2026-12-25b';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -1097,7 +1097,7 @@
     var a = Track.advice(plan, state.feedback);
     return !!(a && !state.journal.adjust.some(function (x) { return x.from === Track.sid(a.from); }));
   }
-  /** "See in the plan": Plan tab, list view, the session's week open and the session unfolded. */
+  /** "See in the plan": Plan tab, "Weeks" view, the session's week open and its row in view, highlighted a moment. */
   function showInPlan(id) {
     var s = Track.find(state.plan, id), w = s && weekOf(s);
     if (!s) return;
@@ -1105,8 +1105,12 @@
     if (w) uiOpen['w' + w.index + '|' + w.start] = true;
     save();
     renderResult();
-    var d = $('#result details.sess[data-sid="' + id + '"]');
-    if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    var d = $('#result .sess[data-sid="' + id + '"]');
+    if (d) {
+      d.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      d.classList.add('flash');
+      setTimeout(function () { d.classList.remove('flash'); }, 1600);
+    }
   }
   /** "⋯" menu: everything that isn't following the plan day to day (plans are saved by themselves). */
   function moreMenuHtml() {
@@ -1421,6 +1425,7 @@
     });
     applyMoves(state.plan);
     nrFocus = Track.sid(s); // the card follows the moved session, so "Put it back" stays at hand
+    nrPanel = '';           // F38: the moved line shows in the card, the move panel closes
     nrChanged(id);
   }
   /** F26: a hard session (or the long run) moved next to another hard day. */
@@ -1454,29 +1459,102 @@
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : sessTime(a) < sessTime(b) ? -1 : sessTime(a) > sessTime(b) ? 1 : 0; });
   }
   function inForecast(s) { var today = todayIso(); return s.date >= today && s.date <= addDaysIso(today, Outfit.FORECAST_DAYS - 1); }
+  /** F38: the next-run card. What to run first (the session in full, the weather hour by hour, my feedback), then one
+   *  row of actions (move, start time, outfit, fuel), each opening its panel under the row. */
+  var nrPanel = ''; // the open panel: 'move' | 'time' | 'outfit' | 'fuel' (this visit only)
+  var NR_STEPS = ['f_warmup', 'f_main', 'f_rec', 'f_cd', 'f_note'];
   function nextRunHtml(plan) {
     var list = upcoming(plan);
+    // A session just rated in the card stays in it (rating marks it done, which takes it out of the upcoming ones)
+    var f = nrFocus && Track.find(plan, nrFocus);
+    if (f && isRun(f) && list.indexOf(f) < 0 && f.date >= todayIso()) list.unshift(f);
     if (!list.length) return '';
     var week = list.filter(function (x) { return inForecast(x) || Track.sid(x) === nrFocus; });
     if (!week.length) week = [list[0]];
     var fi = week.map(Track.sid).indexOf(nrFocus);
     if (fi >= 0) nrPick = fi; else nrFocus = null;
     nrPick = Math.max(0, Math.min(nrPick, week.length - 1));
-    var s = week[nrPick];
-    var usual = USUAL.map(function (u) {
-      return '<button type="button" data-nr-usual="' + u[1] + '" class="' + (state.next.time === u[1] ? 'on' : '') + '">' + esc(t(u[0]) + ' ' + fmtClock(u[1])) + '</button>';
-    }).join('');
+    var s = week[nrPick], id = esc(Track.sid(s));
     var nav = week.length > 1
       ? '<div class="nr-nav"><button type="button" class="btn-outline small" data-nr-nav="-1"' + (nrPick ? '' : ' disabled') + ' aria-label="' + esc(t('nrPrev')) + '">‹</button>' +
         '<span class="muted small">' + esc(t('nrCount', { i: nrPick + 1, n: week.length })) + '</span>' +
         '<button type="button" class="btn-outline small" data-nr-nav="1"' + (nrPick < week.length - 1 ? '' : ' disabled') + '>' + esc(t('nrNext')) + ' ›</button></div>'
       : '';
-    return '<section class="box nextrun"><div class="nr-head"><strong>' + esc(t('nrTitle')) + '</strong>' + nav + '</div>' +
+    var steps = detailRows(s).filter(function (r) { return NR_STEPS.indexOf(r[0]) >= 0; });
+    var h = '<section class="box nextrun nr-card" data-nr="' + id + '"><div class="nr-head"><strong>' + esc(t('nrTitle')) + '</strong>' + nav + '</div>' +
       '<div class="nr-when">' + esc(dayLabel(s.date) + ' · ' + fmtClock(sessTime(s))) +
-      ' <button type="button" class="link small nr-inplan" data-in-plan="' + esc(Track.sid(s)) + '">' + esc(t('nrInPlan')) + '</button></div>' +
-      sessionNrHtml(s, true) +
+      ' <button type="button" class="link small nr-inplan" data-in-plan="' + id + '">' + esc(t('nrInPlan')) + '</button></div>' +
+      '<div class="nr-what2"><span class="tag tag-' + calType(s) + '">' + esc(t('n_' + s.type)) + '</span></div>' +
+      '<p class="nr-main">' + esc(nrMain(s)) + '</p><p class="nr-meta muted">' + esc(nrMeta(s)) + '</p>' +
+      (steps.length ? '<dl class="nr-steps">' + steps.map(function (r) { return '<dt>' + esc(t(r[0])) + '</dt><dd>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>' : '');
+    // Moved, or next to another hard day: always in view
+    var warn = spacingWarn(s);
+    if (s.home) h += '<p class="small nr-moved">' + esc(t('nrMoved', { d: dayText(s.home) })) + ' <button type="button" class="link small" data-nr-unmove="' + id + '">' + esc(t('nrUnmove')) + '</button></p>';
+    if (warn) h += '<div class="box warn small">' + esc(warn) + '</div>';
+    h += '<div class="nr-wxl" data-wxline="' + id + '">' + wxLineHtml(s) + '</div>' + feedbackHtml(s);
+    // Actions and their panels
+    var days = s.type === 'RACE' ? null : moveTargets(s), strong = fuelStrong(s);
+    var acts = [['move', 'calendar', 'nrActMove'], ['time', 'clock', 'nrActTime'], ['outfit', 'longSleeve', 'nrActOutfit'], ['fuel', 'bolt', 'nrActFuel']]
+      .filter(function (a) { return a[0] !== 'move' || days; });
+    if (!acts.some(function (a) { return a[0] === nrPanel; })) nrPanel = '';
+    h += '<div class="nr-acts">' + acts.map(function (a) {
+      var on = nrPanel === a[0];
+      return '<button type="button" class="nr-act' + (on ? ' on' : '') + '" data-nr-panel="' + a[0] + '" aria-expanded="' + on + '" aria-controls="nrp-' + a[0] + '">' +
+        icon(a[1]) + '<span>' + esc(t(a[2])) + '</span></button>';
+    }).join('') + '</div>';
+    function panel(k, inner) { return '<div class="nr-panel" id="nrp-' + k + '" data-nr-p="' + k + '"' + (nrPanel === k ? '' : ' hidden') + '>' + inner + '</div>'; }
+    if (days) {
+      h += panel('move', '<label class="nr-f"><span>' + esc(t('nrMove')) + '</span>' + (days.length
+        ? '<select data-nr-move="' + id + '"><option value="">' + esc(t('nrMovePick')) + '</option>' +
+          days.map(function (d) { return '<option value="' + d + '">' + esc(dayLabel(d)) + '</option>'; }).join('') + '</select>'
+        : '<span class="muted small">' + esc(t('nrMoveNone')) + '</span>') + '</label>');
+    }
+    var usual = USUAL.map(function (u) {
+      return '<button type="button" data-nr-usual="' + u[1] + '" class="' + (state.next.time === u[1] ? 'on' : '') + '">' + esc(t(u[0]) + ' ' + fmtClock(u[1])) + '</button>';
+    }).join('');
+    h += panel('time', '<label class="nr-f"><span>' + esc(t('nrTime')) + '</span><input type="time" class="w-m" data-nr-time="' + id + '" value="' + esc(sessTime(s)) + '"></label>' +
       '<div class="nr-usual"><span class="muted small">' + esc(t('nrUsual')) + '</span><div class="seg seg-small">' + usual + '</div>' +
-      '<input type="time" class="w-m" data-nr-usual-time value="' + esc(state.next.time) + '" aria-label="' + esc(t('nrUsual')) + '"></div></section>';
+      '<input type="time" class="w-m" data-nr-usual-time value="' + esc(state.next.time) + '" aria-label="' + esc(t('nrUsual')) + '"></div>');
+    h += panel('outfit', '<div class="nr-outfit" data-outfit="' + id + '">' + outfitHtml(s, true) + '</div>' + dressBtnHtml(s));
+    h += panel('fuel', (strong ? '' : '<p class="muted small nr-short">' + esc(t('nrShort')) + '</p>') +
+      '<a class="' + (strong ? 'btn-primary' : 'btn-outline') + ' nr-go nr-fuel" data-fuel="' + id + '" href="' + esc(fuelHref(s)) + '" target="_blank" rel="noopener">' +
+      icon('bolt') + '<span>' + esc(t('nrFuel')) + '</span>' + icon('external') + '</a>');
+    return h + '</section>';
+  }
+  /** F38: the card's big line: what to run, at what pace (easy runs: their duration first). */
+  function nrMain(s) {
+    var x = shortText(s);
+    return s.type === 'E' || s.type === 'L' ? Calc.fmtMinutes(s.dur) + ' · ' + x : x;
+  }
+  /** F38: duration, distance, heart rate and effort, on one line. */
+  function nrMeta(s) {
+    var out = [Calc.fmtMinutes(Plan.totalMin(s))];
+    if (typeof s.km === 'number' && s.km > 0) out.push('≈ ' + num(s.km, 1) + ' km');
+    var hr = detailRows(s).filter(function (r) { return r[0] === 'f_hr'; })[0];
+    if (hr && hr[1] !== t('hrNone')) out.push(t('nrHr', { v: hr[1].split(' — ')[0] }));
+    if (s.effort) out.push(t('nrEffort', { e: s.effort }));
+    return out.join(' · ');
+  }
+  /** F38: the weather hour by hour on one line, under the session; the city is asked here when it isn't known. */
+  function wxLineHtml(s) {
+    var p = place();
+    if (!inForecast(s)) return '<p class="muted small">' + esc(t('nrLater', { d: fmtDate(Outfit.availableFrom(s.date), { weekday: 'long', day: 'numeric', month: 'long' }) })) + '</p>';
+    if (!p) return locating ? '<p class="muted small">' + esc(t('nrLocating')) + '</p>' : placeFormHtml();
+    var head = '<p class="muted small nr-wxl-t">' + icon('pin') + esc(t('nrWxAt', { c: placeLabel(p) })) +
+      ' · <button type="button" class="link small" data-nr-change>' + esc(t('nrChange')) + '</button></p>';
+    if (wx.key !== placeKey(p) || (!wx.data && !wx.err)) return head + '<p class="muted small">' + esc(t('nrLoading')) + '</p>';
+    if (!wx.data) {
+      return head + '<p class="small err">' + esc(t(wx.err === 'offline' ? 'nrOffline' : 'nrService')) +
+        ' <button type="button" class="link small" data-nr-retry>' + esc(t('nrRetry')) + '</button></p>';
+    }
+    return head + (hoursHtml(s, true) || '<p class="muted small">' + esc(t('nrPast')) + '</p>');
+  }
+  /** City field, its button and "My location". */
+  function placeFormHtml() {
+    return '<div class="nr-place"><label class="nr-f grow"><span>' + esc(t('nrCityAsk')) + '</span><input type="text" data-nr-city placeholder="' + esc(t('nrCityPh')) + '"></label>' +
+      '<button type="button" class="btn-outline small" data-nr-city-go>' + esc(t('nrCityGo')) + '</button>' +
+      (navigator.geolocation ? '<button type="button" class="btn-outline small" data-nr-here>' + icon('pin') + esc(t('nrHere')) + '</button>' : '') +
+      '<p class="small err" data-nr-msg>' + esc(wx.err === 'notFound' || wx.err === 'geo' ? (wx.err === 'geo' ? t('nrGeo') : t('nrNotFound', { c: wx.city || '' })) : '') + '</p></div>';
   }
 
   /** F26–F28 block of a running session, on one grid (see style.css): in the card, the session line and "See the session";
@@ -1573,6 +1651,8 @@
   var UI_ICONS = {
     bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>', external: '<path d="M7 17 17 7M9 7h8v8"/>',
     eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
     pin: '<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'
   };
   function icon(name) {
@@ -1585,7 +1665,7 @@
   /** Hour by hour on the session's day (6 h–22 h, from now if today), from the forecast already loaded.
    *  The session's span (start → start + duration) is highlighted; tapping an hour makes it the start time. */
   var HOURS_FROM = 6, HOURS_TO = 22, HOUR_RAIN = 30;
-  function hoursHtml(s) {
+  function hoursHtml(s, bare) {
     var h = wx.data && wx.data.hourly;
     if (!h) return '';
     var from = HOURS_FROM;
@@ -1608,7 +1688,7 @@
         (typeof rain === 'number' && rain > HOUR_RAIN ? '<span class="nr-hr">💧' + Outfit.round(rain) + ' %</span>' : '') + '</button>';
     }
     if (!cells) return '';
-    return '<div class="nr-hours-box"><p class="muted tiny nr-hours-t">' + esc(t('nrHours')) + '</p><div class="nr-hours">' + cells + '</div></div>';
+    return '<div class="nr-hours-box">' + (bare ? '' : '<p class="muted tiny nr-hours-t">' + esc(t('nrHours')) + '</p>') + '<div class="nr-hours">' + cells + '</div></div>';
   }
   /** Keeps the session's first hour in view in each strip. */
   function scrollHours() {
@@ -1620,12 +1700,8 @@
   function outfitHtml(s, inCard) {
     var p = place(), tx = Outfit.TEXT[LANG === 'en' ? 'en' : 'fr'];
     if (!p && locating) return '<p class="muted small">' + esc(t('nrLocating')) + '</p>';
-    if (!p) {
-      return '<div class="nr-place"><label class="nr-f grow"><span>' + esc(t('nrCityAsk')) + '</span><input type="text" data-nr-city placeholder="' + esc(t('nrCityPh')) + '"></label>' +
-        '<button type="button" class="btn-outline small" data-nr-city-go>' + esc(t('nrCityGo')) + '</button>' +
-        (navigator.geolocation ? '<button type="button" class="btn-outline small" data-nr-here>' + icon('pin') + esc(t('nrHere')) + '</button>' : '') +
-        '<p class="small err" data-nr-msg>' + esc(wx.err === 'notFound' || wx.err === 'geo' ? (wx.err === 'geo' ? t('nrGeo') : t('nrNotFound', { c: wx.city || '' })) : '') + '</p></div>';
-    }
+    // F38: in the card, the city is asked on the weather line
+    if (!p) return inCard ? '<p class="muted small">' + esc(t('nrPickCity')) + '</p>' : placeFormHtml();
     var foot = '<div class="nr-foot"><span class="muted small">' + icon('pin') + esc(placeLabel(p)) +
       ' · <button type="button" class="link small" data-nr-change>' + esc(t('nrChange')) + '</button></span>' +
       '<label class="chk small"><input type="checkbox" data-nr-cold' + (state.next.cold ? ' checked' : '') + '> ' + esc(t('nrCold')) + '</label></div>';
@@ -1636,7 +1712,7 @@
       return head + '</div><p class="small err">' + esc(t(wx.err === 'offline' ? 'nrOffline' : 'nrService')) +
         ' <button type="button" class="link small" data-nr-retry>' + esc(t('nrRetry')) + '</button></p>' + foot;
     }
-    var hours = inCard ? hoursHtml(s) : '';
+    var hours = ''; // F38: the hours are on the card's weather line
     var w = Outfit.atSlot(wx.data, s.date, sessTime(s));
     if (!w) return head + '</div><p class="muted small">' + esc(t('nrPast')) + '</p>' + hours + foot;
     var type = Outfit.FROM_TRAIN[s.type] || 'easy', res = Outfit.build(w.apparent, state.next.cold, type, w); // w: rain at the slot (windbreaker rule)
@@ -1675,6 +1751,10 @@
       var s = Track.find(state.plan, el.getAttribute('data-outfit'));
       if (s) el.innerHTML = outfitHtml(s, !!el.closest('.nr-card'));
     });
+    $all('[data-wxline]').forEach(function (el) {
+      var s = Track.find(state.plan, el.getAttribute('data-wxline'));
+      if (s) el.innerHTML = wxLineHtml(s);
+    });
     scrollHours();
     $all('a[data-fuel]').forEach(function (a) {
       var s = Track.find(state.plan, a.getAttribute('data-fuel'));
@@ -1691,7 +1771,7 @@
    *  locate again at once, but only if the browser already allows it — never a permission prompt by itself. */
   var autoTried = false;
   function autoHere() {
-    if (autoTried || place() || locating || !state.next.here || !document.querySelector('.nr-card [data-outfit]')) return;
+    if (autoTried || place() || locating || !state.next.here || !document.querySelector('[data-wxline]')) return;
     autoTried = true;
     if (!navigator.geolocation || !navigator.permissions || !navigator.permissions.query) return;
     navigator.permissions.query({ name: 'geolocation' }).then(function (r) {
@@ -1700,7 +1780,7 @@
   }
   function loadWeather(force) {
     var p = place();
-    if (!p || !document.querySelector('[data-outfit]')) return;
+    if (!p || !document.querySelector('[data-outfit],[data-wxline]')) return;
     var k = placeKey(p);
     if (!force && wx.key === k && (wx.data ? Date.now() - wx.at < 30 * 60000 : wx.err)) return;
     if (wx.busy === k) return;
@@ -1765,12 +1845,24 @@
     if (!/^\d{2}:\d{2}$/.test(v) || v === state.next.time) delete state.journal.times[id]; else state.journal.times[id] = v;
     nrChanged(id);
   }
+  /** F38: one action panel open at a time under the card's action row; tapping the open one closes it. No re-render. */
+  function toggleNrPanel(k) {
+    nrPanel = nrPanel === k ? '' : k;
+    $all('.nr-card [data-nr-panel]').forEach(function (b) {
+      var on = b.getAttribute('data-nr-panel') === nrPanel;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-expanded', on);
+    });
+    $all('.nr-card [data-nr-p]').forEach(function (p) { p.hidden = p.getAttribute('data-nr-p') !== nrPanel; });
+    if (nrPanel === 'outfit') loadWeather();
+  }
   /** V4 actions, in the plan and in a session window. */
   function bindNextRun() {
     document.addEventListener('click', function (e) {
-      var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry],[data-nr-hour]');
+      var el = e.target.closest('[data-nr-nav],[data-nr-usual],[data-nr-unmove],[data-nr-city-go],[data-nr-here],[data-nr-change],[data-nr-retry],[data-nr-hour],[data-nr-panel]');
       if (!el || !state.plan) return;
-      if (el.hasAttribute('data-nr-hour')) setSessTime(el.getAttribute('data-sid'), el.getAttribute('data-nr-hour'));
+      if (el.hasAttribute('data-nr-panel')) toggleNrPanel(el.getAttribute('data-nr-panel'));
+      else if (el.hasAttribute('data-nr-hour')) setSessTime(el.getAttribute('data-sid'), el.getAttribute('data-nr-hour'));
       else if (el.hasAttribute('data-nr-nav')) { nrFocus = null; nrPick += +el.getAttribute('data-nr-nav'); renderResult(); }
       else if (el.hasAttribute('data-nr-usual')) { state.next.time = el.getAttribute('data-nr-usual'); nrChanged(); }
       else if (el.hasAttribute('data-nr-unmove')) moveSession(el.getAttribute('data-nr-unmove'), '');
@@ -2166,11 +2258,20 @@
   /** List view: the weeks. */
   function planHtml(plan) {
     var h = '';
-    // This week and the next are open; the others are folded (open on tap, kept open while the page lives).
+    // This week is open and marked (F38: the view opens on it); the others are folded (open on tap, kept open while the page lives).
+    var cur = curWeekIndex(plan);
+    plan.weeks.forEach(function (w, i) { h += weekHtml(w, i === cur, i === cur && plan.weeks[i].start <= todayIso()); });
+    return h;
+  }
+  function curWeekIndex(plan) {
     var today = todayIso(), cur = 0;
     while (cur < plan.weeks.length - 1 && plan.weeks[cur].end < today) cur++;
-    plan.weeks.forEach(function (w, i) { h += weekHtml(w, i === cur || i === cur + 1); });
-    return h;
+    return cur;
+  }
+  /** F38: bring this week to the top of the screen (when the "Weeks" view is shown). */
+  function scrollToCurWeek() {
+    var el = $('#result details.week.is-cur') || $('#result details.week[open]');
+    if (el) el.scrollIntoView({ block: 'start' });
   }
   /** Folded blocks (weeks, load, rotation hint): open by default or as the runner left them. */
   var uiOpen = {};
@@ -2265,37 +2366,44 @@
       '<ul>' + items.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>';
   }
 
-  function weekHtml(w, open) {
-    var change = typeof w.loadChange === 'number' ? ' (' + pct(w.loadChange) + ')' : '';
-    var h = '<details class="week"' + keepOpen('w' + w.index + '|' + w.start, open) + '><summary class="week-head"><div><span class="title">' + esc(t('week', { n: w.index })) + '</span>' +
-      '<span class="dates">' + esc(fmtShort(w.firstDay)) + ' – ' + esc(fmtShort(w.end)) + '</span></div>' +
+  /** F38 "Weeks" view: a week = its head (dates, phase, three chips: running time, km, quality minutes),
+   *  a line with the load and the quality share, then one row a day — rest days included. A row opens the session;
+   *  its box marks it done. */
+  function weekHtml(w, open, isCur) {
+    var change = typeof w.loadChange === 'number' ? ' (' + pct(w.loadChange) + ')' : '', wr = weekRun(w);
+    var chips = [t('runWeek', { d: Calc.fmtMinutes(wr.run) })];
+    if (fmtKm(w)) chips.push(fmtKm(w));
+    chips.push(t('qualMin', { d: Calc.fmtMinutes(Math.round(wr.work)) }));
+    var h = '<details class="week' + (isCur ? ' is-cur' : '') + '" data-week="' + w.index + '"' + keepOpen('w' + w.index + '|' + w.start, open) + '><summary class="week-head"><div><span class="title">' + esc(t('week', { n: w.index })) + '</span>' +
+      '<span class="dates">' + esc(fmtShort(w.firstDay)) + ' – ' + esc(fmtShort(w.end)) + '</span>' +
+      (isCur ? ' <span class="pill wk-cur">' + esc(t('wkThis')) + '</span>' : '') + '</div>' +
       '<span class="phase phase-' + w.phase + '">' + esc(t('phase_' + w.phase)) + '</span>' +
       (w.levelUp ? '<span class="pill pill-up">' + esc(t('wkLevelUp', { n: w.levelUp })) + '</span>' : '') +
       (w.newPaces ? '<span class="pill pill-up">' + esc(t('wkNewPaces')) + '</span>' : '') +
       (w.newRotation ? '<span class="pill pill-up">' + esc(t('wkNewRotation')) + '</span>' : '') +
-      '<span class="stats" title="' + esc(t('withPpg', { d: Calc.fmtMinutes(w.total) })) + '">' +
-      esc(t('runWeek', { d: Calc.fmtMinutes(weekRun(w).run) })) + ' · ' + esc(t('qualMin', { d: Calc.fmtMinutes(Math.round(weekRun(w).work)) })) + ' (' + weekRun(w).pct + ' %)' +
-      (fmtKm(w) ? ' · ' + esc(fmtKm(w)) : '') + ' · ' + esc(t('load', { n: num(w.load) })) + esc(change) + '</span></summary>';
-    var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay);
+      '<span class="wk-chips">' + chips.map(function (c) { return '<span class="wk-chip">' + esc(c) + '</span>'; }).join('') + '</span></summary>' +
+      '<p class="wk-more muted">' + esc(t('load', { n: num(w.load) }) + change + ' · ' + t('qualPct', { p: wr.pct }) + ' · ' + t('withPpg', { d: Calc.fmtMinutes(w.total) })) + '</p>';
+    var start = Plan.toDate(w.start), first = Plan.toDate(w.firstDay), today = todayIso();
     for (var o = 0; o < 7; o++) {
       var d = Plan.addDays(start, o);
       if (d < first) continue;
       var ds = Plan.iso(d);
-      var day = esc(t('wd' + Plan.weekday(d)) + ' ' + d.getDate());
+      var day = esc(t('wd' + Plan.weekday(d)) + ' ' + d.getDate()), dayCls = ds === today ? ' is-today' : '';
       var list = w.sessions.filter(function (s) { return s.date === ds; });
       if (!list.length) {
-        h += '<div class="sess rest"><div class="line"><span class="day">' + day + '</span><span><span class="tag tag-rest">' +
-          esc(t('n_rest')) + '</span></span><span class="what"></span><span></span></div></div>';
+        h += '<div class="sess rest' + dayCls + '"><span class="day">' + day + '</span><span class="tag tag-rest">' + esc(t('n_rest')) + '</span></div>';
       }
       list.forEach(function (s) {
-        var done = Track.isDone(state.feedback, s);
-        h += '<details class="sess' + (done ? ' is-done' : '') + '" data-sid="' + esc(Track.sid(s)) + '"><summary><span class="day">' + day + '</span><span><span class="tag tag-' + calType(s) + '">' +
-          (done ? '✓ ' : '') + esc(t('n_' + s.type)) + '</span></span><span class="what">' + esc(shortText(s)) +
+        var done = Track.isDone(state.feedback, s), id = esc(Track.sid(s));
+        h += '<div class="sess' + (done ? ' is-done' : '') + dayCls + '" data-sid="' + id + '">' +
+          '<button type="button" class="sess-open" data-open="' + id + '"><span class="day">' + day + '</span><span class="tag tag-' + calType(s) + '">' +
+          esc(t('n_' + s.type)) + '</span><span class="what">' + esc(shortText(s)) +
           (s.adapted ? ' <span class="adapted" title="' + esc(t('adaptedNote')) + '">↓ ' + esc(t('adaptedShort')) + '</span>' : '') +
           (s.adjusted ? ' <span class="adapted adj" title="' + esc(t('adjustedNote')) + '">✎ ' + esc(t('adjustedShort')) + '</span>' : '') +
           (s.assim ? ' <span class="adapted assim" title="' + esc(t('assimNote')) + '">' + esc(t('assimBadge')) + '</span>' : '') +
-          '</span><span class="dur">' +
-          esc(Calc.fmtMinutes(Plan.totalMin(s))) + '</span></summary><div class="detail">' + detailHtml(s) + '</div></details>';
+          '</span><span class="dur">' + esc(Calc.fmtMinutes(Plan.totalMin(s))) + '</span></button>' +
+          '<label class="sess-done" title="' + esc(t('wkDone', { s: sessName(s) })) + '"><input type="checkbox" data-wk-done="' + id + '"' + (done ? ' checked' : '') +
+          ' aria-label="' + esc(t('wkDone', { s: sessName(s) + ', ' + dayText(s.date) })) + '"></label></div>';
       });
     }
     return h + '</details>';
@@ -2765,9 +2873,10 @@
     else if (narrow.addListener) narrow.addListener(renderWizard);
     $('#result').addEventListener('click', function (e) {
       var tab = e.target.closest('[data-tab]');
-      if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); return; }
+      var weeks = function () { if (state.tab === 'plan' && state.planView === 'list') scrollToCurWeek(); }; // F38: the view opens on this week
+      if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); weeks(); return; }
       var view = e.target.closest('[data-view]');
-      if (view) { state.planView = view.getAttribute('data-view'); save(); renderResult(); return; }
+      if (view) { state.planView = view.getAttribute('data-view'); save(); renderResult(); weeks(); return; }
       var inPlan = e.target.closest('[data-in-plan]');
       if (inPlan) { showInPlan(inPlan.getAttribute('data-in-plan')); return; }
       var jump = e.target.closest('[data-jump]');
@@ -2816,8 +2925,12 @@
     // F13: feedback fields, in the plan list or in a session opened from the calendar
     document.addEventListener('change', function (e) {
       if (e.target.id === 'rtKey') { retestForm(); return; }
+      if (e.target.hasAttribute && e.target.hasAttribute('data-wk-done')) { setFeedback(e.target.getAttribute('data-wk-done'), 'done', e.target); return; } // F38
       var el = e.target.closest('[data-fb]'), box = el && el.closest('[data-sid]');
-      if (box && box.classList.contains('fb')) setFeedback(box.getAttribute('data-sid'), el.getAttribute('data-fb'), el);
+      if (box && box.classList.contains('fb')) {
+        if (box.closest('.nr-card')) nrFocus = box.getAttribute('data-sid'); // F38: rated in the card, it stays in the card
+        setFeedback(box.getAttribute('data-sid'), el.getAttribute('data-fb'), el);
+      }
     });
     $('#clearBtn').addEventListener('click', clearAll);
     bindNextRun();

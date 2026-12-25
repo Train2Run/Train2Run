@@ -618,6 +618,18 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - **Version stamp:** index.html and tests.html load style.css and every js file with `?v=<release>` (e.g. `js/plan.js?v=2026-12-25`), the same value as `APP_RELEASE` in app.js. **Change both with every upload** (a new date; a letter after it for a second upload the same day): the browser then fetches the new files.
   - **Shown:** under the form's footer, "Version 2026-12-25 · rules 2026-12-ramp-4" (FR "règles"), to compare two devices. When the page asked for other files than the code it runs (index.html and app.js from different uploads), it adds "some files are from another version: reload the page", in orange.
   - Same plan on two devices: export the plan file (.json, F24) on one, import it on the other; it holds every setting, the hidden ones too (rotation, max weekly time, PPG, option, tests, "one more run" changes). A plan with the default start ("next Monday") made on different days does not start the same week.
+- **F38 Simpler next run and weeks (decided 2026-12-25):** what to run and how it went, without opening a window.
+  - **Next run card**, top to bottom:
+    - day, date and time, "See in the plan", "Previous / Next session" (unchanged);
+    - the session in full: its type, a big line (what and at what pace: "3 × 6′ · 4'52–4'57 /km"; easy runs: "45 min · 5'53–6'42 /km"), a line "49 min · ≈ 8.6 km · HR 144–156 bpm · effort 6/10", then Warm-up / Main set / Recovery / Cool-down (and notes). The planned load stays in the session window;
+    - "Moved (planned on …) · Put it back" and the spacing warning, always in view;
+    - **the weather hour by hour on one line** ("Weather in Paris · change city", then 6 h–22 h, the session's span highlighted; tapping an hour makes it the start time). No city yet: the city field and "My location" are on this line. Beyond the forecast: "Forecast available from …";
+    - "My feedback" (Done, RPE, actual duration, note), as in the session window. A session rated in the card stays in it;
+    - **one row of actions: Move · Time · Outfit · Fuel.** Each opens its panel under the row (one at a time, a second tap closes it): the day list; the start time and my usual time; the outfit (Dress2Run rules) and "Open in Dress2Run"; the fuel button. Race: no Move.
+  - **"Weeks" view** (was "List"; the "Month" view does not change):
+    - opens on this week (open, marked "This week", brought into view); the other weeks folded;
+    - week head: dates, phase, three chips (running time, km, quality minutes); under it, one line with the load (and its change), the quality share and the time with PPG;
+    - **one row a day, rest days included** ("Rest", grey). A session row opens the session window; the box on its right marks it done (same as "Done" in the feedback). Today's day in bold green.
 
 ## Data
 All data stays on the user's computer (browser storage). No account, no server.
