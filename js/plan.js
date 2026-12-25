@@ -5,7 +5,7 @@ var Plan = (function () {
 
   // Version of the pace/plan rules. Bump it whenever a rule changes so plans
   // saved with older rules are rebuilt (see app.js › load).
-  var MODEL = '2026-12-ramp-3'; // F36 (ramp-3: no quality cap by tier; ramp-2: no tempo turned into an easy run, the run back only where it costs no threshold minutes): quality capped by tier, easy runs by tier, start near the current volume; before: paces from the best recent VDOT ('2026-12-pace-2'), best VDOT whatever the goal ('2026-12-pace-1'), F33 load tiers ('2026-12-tier-1')
+  var MODEL = '2026-12-ramp-4'; // F36 (ramp-4: tier quality cap back, the target number of runs from week 1, only shorter easy runs to start near the current volume; ramp-3: no quality cap by tier; ramp-2: no tempo turned into an easy run, the run back only where it costs no threshold minutes): quality capped by tier, easy runs by tier, start near the current volume; before: paces from the best recent VDOT ('2026-12-pace-2'), best VDOT whatever the goal ('2026-12-pace-1'), F33 load tiers ('2026-12-tier-1')
 
   var QUALITY ={ T: true, X: true, RP: true };
   var RUN_TYPES = { E: true, L: true, T: true, X: true, RP: true, SPR: true, RACE: true };
@@ -86,13 +86,26 @@ var Plan = (function () {
   var TEMPO_START_SHARE = 0.10; // F33: week-1 tempo minutes ≤ 10 % of the runner's current weekly time (min 5′)
   var ABOVE_CURRENT = 1.3;      // F33: warning when the first full week runs > 30 % above the current weekly time
   var DOUBLES_MAX = 1;          // F33: double threshold on 1 day a week at most
+  // F36 (2026-12-17, back on 2026-12-25): quality sessions (tempo, X, race pace) a week at most, by tier; the extra
+  // days become easy runs
+  var QMAX = { 1: 2, 2: 2, 3: 3, 4: 3, 5: 3 };
   // F36: easy-run length by tier, from the first week to the end of the general phase (min)
   var E_START = { 1: 30, 2: 35, 3: 45, 4: 45, 5: 45 }, E_END = { 1: 45, 2: 50, 3: 60, 4: 60, 5: 60 }, E_MIN = 30;
-  // F36: when week 1 would run > 1.3 × the current weekly time: shorter easy runs (down to 30′), then one run fewer;
-  // the run comes back from week 3, in the first week where it costs no threshold minutes, never in the last 3 weeks
-  // before race week (k ≥ 4). A tempo never becomes an easy run: not to lighten the start, not by tier (the tier-1–2
-  // cap of 2 quality sessions a week was removed on 2026-12-17; the load control shortens the sessions instead).
-  var RAMP = { back: 3, lastK: 4 };
+  // F36 (2026-12-25): the plan starts at the runner's number of runs from week 1. When week 1 would run > 1.3 × the
+  // current weekly time, only the easy runs start shorter (down to 30′); no run fewer, no tempo turned into an easy run.
+  /** Week pattern with at most `cap` quality days: keeps the quality day closest before the long run (race-pace
+   *  day), then those furthest from it; the others become easy runs. */
+  function capQuality(map, cap) {
+    var q = [], lDay = -1;
+    for (var d = 0; d < 7; d++) if (map[d]) { if (map[d][0] === 'L') lDay = d; if (isQ(map[d][0])) q.push(d); }
+    var n = Math.max(1, Math.min(cap, q.length));
+    if (q.length <= n) return { map: map, cut: 0 };
+    var gap = function (x) { return lDay < 0 ? 7 - x : ((lDay - x + 7) % 7 || 7); };
+    var order = q.slice().sort(function (a, b) { return gap(a) - gap(b); });
+    var keep = [order[0]].concat(order.slice(1).reverse().slice(0, n - 1)), out = map.slice();
+    q.forEach(function (x) { if (keep.indexOf(x) < 0) out[x] = ['E']; });
+    return { map: out, cut: q.length - n };
+  }
   /** The runner's current weekly running time (min), or null when unknown (older inputs). */
   function currentMin(inp) {
     var v = inp.weeklyMin;
@@ -577,6 +590,9 @@ var Plan = (function () {
     if (!rot.list.length) return { error: 'notEnoughDays', need: rot.need };
     var rotIndex = (Math.max(0, parseInt(c.rotation, 10) || 0)) % rot.list.length;
     var arr = rot.list[rotIndex];
+    // F36: quality days capped by tier
+    var qc = capQuality(arr.map, QMAX[tierOf(c.tier || 3)]);
+    if (qc.cut) arr = { map: qc.map, moved: arr.moved, issues: arr.issues };
     // Which weekday holds the race-pace session: last quality session before the long run
     // (no long run, 5k / 10k at 2 runs: the last quality session of the week).
     var rpDay = -1, lDay = -1;
@@ -589,7 +605,7 @@ var Plan = (function () {
     } else {
       for (d = 6; d >= 0 && rpDay < 0; d--) if (arr.map[d] && isQ(arr.map[d][0])) rpDay = d;
     }
-    return { key: key, tpl: tpl, rot: rot, rotIndex: rotIndex, arr: arr, rpDay: rpDay, runs: c.runs, avail: c.avail };
+    return { key: key, tpl: tpl, rot: rot, rotIndex: rotIndex, arr: arr, rpDay: rpDay, runs: c.runs, avail: c.avail, qCut: qc.cut };
   }
   /** The week pattern for these settings, without building the plan (form preview, F19):
    *  { map, issues, index, count, hilly, ppg: { weekday: 'own' | 'after' } } or { error, need }. */
@@ -617,53 +633,24 @@ var Plan = (function () {
    *        retests: [{ date, vdot }] (F23: new paces from the Monday after), adjust: [{ sid, tip }] (F21),
    *        eIndex (F31: endurance index on the 3′ + 12′ scale, or null), eSource ('test' | 'races'),
    *        etests: [{ date, index }] (F31: a new 3′ + 12′ test; its profile from the Monday after) } */
-  /** F36: the plan, starting near the runner's current weekly time. When week 1 would run more than 1.3 × it:
-   *  shorter easy runs (5′ at a time, down to 30′), then one run fewer (with shorter easy runs again), the first
-   *  setting that fits; none fits → the lightest, and the warning stays. The run comes back from week 3, in the
-   *  first week where it costs no threshold minutes, never in the last 3 weeks before race week.
-   *  Week 1 = the setup of the first week (before any "one more run", F20). */
+  /** F36 (2026-12-25): the plan starts at the runner's number of runs from week 1. When week 1 would run more than
+   *  1.3 × the current weekly time, the easy runs start shorter (5′ at a time, down to 30′), the first length that
+   *  fits; none fits → 30′, and the warning stays. Week 1 = the first full week. */
   function build(inp) {
     var base = buildWith(inp, null), curMin = currentMin(inp);
     if (base.error || curMin === null) return base;
     var cap = ABOVE_CURRENT * curMin;
     function w1(p) { var w = p.weeks.filter(function (x) { return isFull(x) && x.phase !== 'race'; })[0]; return w ? w.runMin : 0; }
     if (w1(base) <= cap) return base;
-    var tier = tierOf(inp.tier || inp.level), D = toDate(inp.raceDate), n = base.weeks.length;
-    var ups = (inp.levelUps || []).filter(function (u) { return u && u.from && u.prev; }).sort(function (a, b) { return a.from < b.from ? -1 : 1; });
-    var c0 = ups.length ? ups[0].prev : { runs: inp.runs, option: inp.option, avail: inp.avail, rotation: inp.rotation };
-    var s0 = setup({ runs: c0.runs, option: c0.option, avail: c0.avail, rotation: c0.rotation, raceKey: inp.raceKey, tier: tier });
-    if (s0.error) return base;
-    // 2026-12-17: a tempo never becomes an easy run to lighten the start (the "one quality session fewer" step took
-    // threshold minutes away from plans with more runs): only shorter easy runs, then one run fewer.
-    function work(p) { return p.weeks.reduce(function (a, w) { return a + (w.workMin || 0); }, 0); }
-    var userFrom = ups.length ? ups[0].from : '9999', lastIdx = n - RAMP.lastK;
-    var fewer = { runs: c0.runs - 1, option: c0.option, avail: c0.avail, rotation: c0.rotation };
-    var best = null, bestRun = Infinity;
-    for (var rd = 0; rd <= (c0.runs > 2 ? 1 : 0); rd++) {
-      for (var e = E_START[tier]; e >= E_MIN; e -= 5) {
-        if (!rd && e === E_START[tier]) continue; // that's the base plan
-        // One run fewer: first for the whole plan (until the runner's own "one more run", F20)
-        var stay = rd ? [{ from: userFrom, prev: fewer }] : [];
-        var p = buildWith(inp, { eStart: e, ups: stay, drop: { runs: rd } });
-        if (p.error) continue;
-        var r = w1(p);
-        if (r > cap) { if (r < bestRun) { best = p; bestRun = r; } continue; }
-        if (!rd) return p;
-        // The run comes back from week 3 (week 2 in a 6-week plan), never in the last 3 weeks before race week,
-        // but only in a week where it costs no threshold minutes: the plan with it keeps at least the minutes of the
-        // plan without it (else the load control would shorten the tempos to make room for an easy run).
-        var floor = work(p) - 3;
-        for (var idx = Math.max(2, Math.min(RAMP.back, lastIdx)); idx <= lastIdx; idx++) {
-          var from = iso(addDays(D, -7 * (n - idx) - 6));
-          if (from >= userFrom) break;
-          if (p.weeks[idx - 1] && p.weeks[idx - 1].assim) continue; // never on an absorption week
-          var q = buildWith(inp, { eStart: e, ups: [{ from: from, prev: fewer }], drop: { runs: 1 } });
-          if (!q.error && work(q) >= floor) return q;
-        }
-        return p;
-      }
+    var tier = tierOf(inp.tier || inp.level), best = null, bestRun = w1(base);
+    for (var e = E_START[tier] - 5; e >= E_MIN; e -= 5) {
+      var p = buildWith(inp, { eStart: e });
+      if (p.error) continue;
+      var r = w1(p);
+      if (r <= cap) return p;
+      if (r < bestRun) { best = p; bestRun = r; }
     }
-    return best && bestRun < w1(base) ? best : base;
+    return best || base;
   }
   function buildWith(inp, ramp) {
     var D = toDate(inp.raceDate), S = toDate(inp.startDate);
@@ -676,9 +663,8 @@ var Plan = (function () {
     var key = cur.key, tpl = cur.tpl, rot = cur.rot, rotIndex = cur.rotIndex, arr = cur.arr;
 
     // F20: earlier week configurations (before each "one more run"), oldest first.
-    // F36: plus the lighter first weeks (one run fewer), before the runner's own changes.
-    var levelUps = (ramp && ramp.ups ? ramp.ups : []).concat((inp.levelUps || []).filter(function (u) { return u && u.from && u.prev; }))
-      .sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; }); // the lighter start first on a tie
+    var levelUps = (inp.levelUps || []).filter(function (u) { return u && u.from && u.prev; })
+      .sort(function (a, b) { return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; });
     var setups = {};
     function confFor(ws) {
       for (var i = 0; i < levelUps.length; i++) {
@@ -823,6 +809,7 @@ var Plan = (function () {
         if (cs.runs !== prevCs.runs) week.levelUp = cs.runs;
         else if (cs.key !== prevCs.key || cs.rotIndex !== prevCs.rotIndex || JSON.stringify(cs.arr.map) !== JSON.stringify(prevCs.arr.map)) week.newRotation = true;
       }
+      week.qCut = cs.qCut; // F36: quality days turned into easy runs (tier cap)
       week.l2Floor = Math.min(50, lp.def); // F36: shortest long run the load control may leave as a last resort
       if (prevPc && pc !== prevPc) week.newPaces = Math.round(pc.vdot * 10) / 10;
       prevCs = cs; prevPc = pc;
@@ -904,9 +891,7 @@ var Plan = (function () {
     };
     // F36: how the plan starts near the current weekly time (shown above the plan)
     if (ramp) {
-      var wr = ramp.drop.runs ? weeks.filter(function (w) { return w.levelUp; })[0] : null;
-      plan.ramp = { eStart: eS, eDefault: E_START[tier], runs: ramp.drop.runs, cur: curMin === null ? null : Math.round(curMin),
-        runsBack: wr ? wr.index : null };
+      plan.ramp = { eStart: eS, eDefault: E_START[tier], cur: curMin === null ? null : Math.round(curMin) };
     }
     // Long-run summary for the plan header: peak reached (after max time and load control) and faster rises.
     // A long run shortened by them is no longer a faster rise.
@@ -1322,7 +1307,8 @@ var Plan = (function () {
         var want = {}, got = {};
         // General phase: X-session days are tempo days
         xAsTempo(TEMPLATES[w.tpl || plan.templateKey].seq).forEach(function (x) { if (x) want[x[0]] = (want[x[0]] || 0) + 1; });
-        // F36: quality days capped by tier (or one fewer at the start) are easy runs
+        // F36: quality days capped by tier are easy runs
+        if (w.qCut) { want.T = (want.T || 0) - w.qCut; want.E = (want.E || 0) + w.qCut; if (!want.T) delete want.T; }
         runs.forEach(function (s) { if (!s.pm) got[s.type] = (got[s.type] || 0) + 1; });
         Object.keys(want).concat(Object.keys(got)).forEach(function (t) {
           if ((want[t] || 0) !== (got[t] || 0)) issues.push({ code: 'typeCount', week: w.index, type: t });
@@ -1348,7 +1334,7 @@ var Plan = (function () {
     isShort: isShort, X_SHORT: X_SHORT, E_RAMP: E_RAMP, RACE_PACE_X: RACE_PACE_X,
     tierOf: tierOf, TIER_OF_LEVEL: TIER_OF_LEVEL, xShort: xShort, LONG_REP: LONG_REP, repSecOf: repSecOf,
     TEMPO_START_SHARE: TEMPO_START_SHARE, ABOVE_CURRENT: ABOVE_CURRENT, DOUBLES_MAX: DOUBLES_MAX,
-    E_START: E_START, E_END: E_END, E_MIN: E_MIN, RAMP: RAMP,
+    QMAX: QMAX, E_START: E_START, E_END: E_END, E_MIN: E_MIN, capQuality: capQuality,
     isHilly: isHilly, hillFormat: hillFormat, HILLY_PER_KM: HILLY_PER_KM,
     build: build, check: check, isQ: isQ, isRun: isRun,
     toDate: toDate, iso: iso, addDays: addDays, weekday: weekday, daysBetween: daysBetween

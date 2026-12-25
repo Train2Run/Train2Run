@@ -2100,9 +2100,8 @@
   function rampHtml(plan) {
     var r = plan.ramp;
     if (!r || r.cur === null) return '';
-    var parts = [], w1 = plan.weeks.filter(function (w) { return w.phase !== 'race'; })[0];
+    var parts = [];
     if (r.eStart < r.eDefault) parts.push(t('rampE', { e: Calc.fmtMinutes(r.eStart), d: Calc.fmtMinutes(r.eDefault) }));
-    if (r.runs) parts.push(t(r.runsBack ? 'rampRuns' : 'rampRunsAll', { n: w1 ? w1.runs : plan.runs - 1, w: r.runsBack }));
     if (!parts.length) return '';
     return '<div class="box info">' + esc(t('rampIntro', { cur: Calc.fmtMinutes(r.cur), list: parts.join(t('rampSep')) })) + '</div>';
   }
