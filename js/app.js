@@ -39,7 +39,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-25b';
+  var APP_RELEASE = '2026-12-25c';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -239,10 +239,41 @@
   }
 
   /* ---------- i18n ---------- */
+  /** F39: each fixed help line of the form folds behind a "?" next to its question (a tap shows it, another hides it).
+   *  Help lines filled by the code (≈ time a week, PPG, D+…) stay in view. Run once, before the first applyI18n. */
+  function setupHints() {
+    $all('#setupForm .field > small.hint[data-i18n]').forEach(function (hint, i) {
+      var field = hint.parentNode, lbl = field.querySelector(':scope > .lbl, :scope > span');
+      if (!lbl) return;
+      if (lbl.hasAttribute('data-i18n')) { // keep the button when the label's text changes language
+        var inner = document.createElement('span');
+        inner.setAttribute('data-i18n', lbl.getAttribute('data-i18n'));
+        lbl.removeAttribute('data-i18n');
+        lbl.textContent = '';
+        lbl.appendChild(inner);
+      }
+      hint.id = hint.id || 'qh' + i;
+      hint.classList.add('q-off');
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'qhint';
+      b.textContent = '?';
+      b.setAttribute('aria-expanded', 'false');
+      b.setAttribute('aria-controls', hint.id);
+      lbl.appendChild(b);
+    });
+  }
+  function hintLabels() {
+    $all('#setupForm .qhint').forEach(function (b) {
+      var q = b.parentNode.textContent.replace(/\?$/, '').trim();
+      b.setAttribute('aria-label', t('hintBtn', { q: q }));
+    });
+  }
   function applyI18n() {
     document.documentElement.lang = LANG;
     $all('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
     $all('[data-i18n-ph]').forEach(function (el) { el.placeholder = t(el.getAttribute('data-i18n-ph')); });
+    hintLabels();
     $all('#langSwitch button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-lang') === LANG); });
     versionLine();
   }
@@ -309,6 +340,8 @@
     renderFolds();
     renderEndurance();
     renderRotPreview();
+    renderRefine();
+    hintLabels();
   }
   /* ---------- F33: load tier in the form (step 2) ---------- */
   /** "Tier 4 · Advanced", its score and notes, the ceiling / injury notes, the runner's pick, what the tier gives. */
@@ -650,7 +683,8 @@
       color: r.tier <= 1 ? 'green' : r.tier <= 3 ? 'orange' : 'red',
       main: '<div class="prob-pct">' + esc(t('probPct', { p: r.pct })) + ' <small>' + esc(t(of)) + '</small></div>' +
         '<div class="prob-label">' + esc(t('tier' + r.tier)) + '</div>',
-      body: body, more: more, foot: '<p class="note prob-foot">' + esc(t('probNote')) + '</p>'
+      body: body, more: more, foot: '<p class="note prob-foot">' + esc(t('probNote')) + '</p>',
+      pct: r.pct, of: of
     };
   }
   function renderProb() {
@@ -658,7 +692,58 @@
     el.className = 'card prob' + (v.color ? ' t-' + v.color : '');
     el.innerHTML = '<h3>' + esc(t('probTitle')) + '</h3>' + (v.msg || '<div class="prob-main">' + v.main + '</div>' + v.body +
       '<details class="prob-more"' + (probMoreOpen ? ' open' : '') + '><summary>' + esc(t('probMore')) + '</summary>' + v.more + '</details>' + v.foot);
+    renderBrief(v);
     renderFollow();
+  }
+
+  /* ---------- F40: "Your plan at a glance", right above "Build my plan" ---------- */
+  /** One line each: tier (change), chances (details), week pattern (see / other rotation), week 1 against my current
+   *  volume. The week-1 warning shows here, before building. The details are the blocks the form had (same code). */
+  function renderBrief(v) {
+    if (!$('#briefCard')) return;
+    var todo = '<span class="muted">' + esc(t('briefNoProb')) + '</span>';
+    var ti = tierInfo();
+    $('#briefTierVal').innerHTML = ti ? esc(t('tierLine', { n: ti.eff, name: t('tierName' + ti.eff) })) : todo;
+    $('#briefProbVal').innerHTML = v && v.main
+      ? '<b class="b-pct t-' + v.color + '">' + esc(t('probPct', { p: v.pct })) + '</b> ' + esc(t(v.of))
+      : v && v.color === 'orange' ? '<span class="warn-ink">' + esc(t('briefCheck')) + '</span>' : todo;
+    $('#briefWeekVal').innerHTML = briefWeekHtml();
+    var p = cardPlan(), w1 = p && p.weeks.filter(function (w) { return w.firstDay === w.start && w.phase !== 'race'; })[0];
+    var cur = weekMin();
+    $('#briefW1Val').innerHTML = w1 ? esc(cur ? t('briefW1Val', { t: Calc.fmtMinutes(w1.runMin), p: Math.round(w1.runMin / cur * 100) }) : t('briefW1NoCur', { t: Calc.fmtMinutes(w1.runMin) })) : todo;
+    var warn = p && p.warnings.filter(function (w) { return w.code === 'aboveCurrent'; })[0];
+    $('#briefWarn').innerHTML = warn ? '<div class="box warn small">' + esc(t(warn.runs > 2 ? 'w_aboveCurrent' : 'w_aboveCurrent2', { run: Calc.fmtMinutes(warn.run), cur: Calc.fmtMinutes(warn.cur) })) + '</div>' : '';
+    $('#briefFill').hidden = !!p;
+    $('#briefFill').textContent = t('briefFill');
+  }
+  /** The week pattern on one line: "Tue Tempo · Wed Easy · …". */
+  function briefWeekHtml() {
+    var p = state.prefs;
+    if (!p.days.some(Boolean)) return '<span class="muted">' + esc(t('briefNoProb')) + '</span>';
+    var v = Plan.weekPreview({ runs: p.runs, option: p.option, avail: p.days, rotation: +p.rotation || 0, ppg: p.ppg,
+      ppgDouble: p.ppgMode === 'double', dplus: state.race.dplus, raceKey: state.race.distance, tier: effTier() });
+    if (v.error) return '<span class="warn-ink">' + esc(t('errDays', { n: v.need || p.runs })) + '</span>';
+    var out = [];
+    for (var d = 0; d < 7; d++) {
+      var x = v.map[d];
+      if (!x && !v.ppg[d]) continue;
+      out.push('<span class="b-day"><b>' + esc(t('wd' + d)) + '</b> ' + esc(x ? t('s_' + x[0]) + (v.ppg[d] ? ' + ' + t('s_PPG') : '') : t('s_PPG')) + '</span>');
+    }
+    return out.join('<span class="b-sep"> · </span>');
+  }
+  /** F39: the line of each "Refine" block: what is filled in (step 3: the values, always set). */
+  function renderRefine() {
+    var p = state.profile, r = state.race, pr = state.prefs;
+    function n(list) { return list.filter(Boolean).length; }
+    var c1 = n([filled(r.name), parseFloat(r.dplus) > 0, ['0', '1', '3'].indexOf(String(p['n' + r.distance])) >= 0]);
+    var c2 = n([filled(p.age), filled(p.runsNow), filled(p.structured), filled(p.vo2), filled(p.e3) || filled(p.e12),
+      filled(p.weight), filled(p.hrMax), filled(p.hrLT1), filled(p.hrLT2)]);
+    var bits3 = [t('s_PPG') + ' ' + pr.ppg];
+    if ($('#optionField').style.display !== 'none') bits3.push(t('option') + ' ' + pr.option);
+    if (doublesAllowed() && +pr.doubles) bits3.push(t('doubles') + ' ' + pr.doubles);
+    if (maxWeekly()) bits3.push('max ' + Calc.fmtMinutes(maxWeekly()));
+    var vals = { 1: c1 ? t('refineCount', { n: c1 }) : t('optional'), 2: c2 ? t('refineCount', { n: c2 }) : t('optional'), 3: bits3.join(' · ') };
+    $all('[data-refine]').forEach(function (d) { d.querySelector('[data-refine-val]').textContent = vals[d.getAttribute('data-refine')]; });
   }
 
   /* ---------- UX: create the plan (form) / follow the plan (summary + plan) ---------- */
@@ -2150,17 +2235,38 @@
     return h + '</table></div>';
   }
   /** "Progress" tab: paces & HR, load, check-ins every 3 weeks, then re-test. */
+  /** F41 "Progress": my three everyday paces first; then three folded blocks (all paces, my load, check-ins and tests),
+   *  each kept open or closed as the runner left it. */
   function progressHtml(plan) {
-    var b = best(), checks = checksListHtml(plan);
-    var secs = [['prog-paces', t('progPaces'), pacesHtml()], ['prog-load', t('progLoad'), trackHtml(plan)]];
-    if (checks) secs.push(['prog-checks', t('chkList'), checks]);
-    if (b) secs.push(['prog-retest', t('rtTitle'), retestHtml(b)]);
-    secs.push(['prog-etest', t('etTitle'), etestHtml()]); // F31
-    return '<nav class="prog-nav" aria-label="' + esc(t('tabProgress')) + '">' + secs.map(function (s) {
-      return '<button type="button" class="link small" data-jump="' + s[0] + '">' + esc(s[1]) + '</button>';
-    }).join('') + '</nav>' + secs.map(function (s) {
-      return '<section class="prog-sec" id="' + s[0] + '"><h2 class="prog-h">' + esc(s[1]) + '</h2>' + s[2] + '</section>';
+    var b = best(), checks = checksListHtml(plan), tests = '';
+    if (checks) tests += '<h3 class="sec">' + esc(t('chkList')) + '</h3>' + checks;
+    if (b) tests += '<h3 class="sec">' + esc(t('rtTitle')) + '</h3>' + retestHtml(b);
+    tests += '<h3 class="sec">' + esc(t('etTitle')) + '</h3>' + etestHtml(); // F31
+    var folds = [['paces', t('allPaces'), t('allPacesSub'), pacesHtml()], ['load', t('myLoad'), t('myLoadSub'), trackHtml(plan)],
+      ['tests', t('checksTests'), t('checksTestsSub'), tests]];
+    return myPacesHtml() + folds.map(function (f) {
+      return '<details class="prog-fold" id="prog-' + f[0] + '"' + keepOpen('prog-' + f[0], false) + '><summary><span class="pf-t">' + esc(f[1]) + '</span>' +
+        '<span class="pf-s">' + esc(f[2]) + '</span></summary><div class="pf-body">' + f[3] + '</div></details>';
     }).join('');
+  }
+  /** F41: easy pace (and HR), tempo 3′ / 6′ / 10′, LT2 (and HR): what the sessions use every week. */
+  function myPacesHtml() {
+    var b = best();
+    if (!b) return '';
+    var rt = lastRetest(), pc = Calc.paces(rt ? rt.vdot : b.used.vdot), hr = Calc.heartRates(hrProfile());
+    function rep(sec) {
+      var r = pc.tempo.filter(function (x) { return x.sec === sec; })[0];
+      return r ? P(r.mid) : '–';
+    }
+    var rows = [
+      [t('mpEasy'), P(pc.easyFast) + '–' + P(pc.easySlow), hr ? hr.zones.easy[0] + '–' + hr.zones.easy[1] + ' bpm' : ''],
+      [t('mpTempo'), rep(180) + ' / ' + rep(360) + ' / ' + rep(600), ''],
+      [t('mpLt2'), P(pc.lt2), hr ? hr.lt2 + ' bpm' : '']
+    ];
+    return '<section class="box my-paces"><h2 class="prog-h">' + esc(t('myPaces')) + '</h2>' + rows.map(function (r) {
+      return '<div class="mp-row"><span class="mp-k">' + esc(r[0]) + '</span><span class="mp-v"><b>' + esc(r[1]) + '</b> <small>/km</small></span>' +
+        '<span class="mp-hr muted">' + esc(r[2]) + '</span></div>';
+    }).join('') + '</section>';
   }
   /** F20: every level-up check of the plan, with its status. */
   function checksListHtml(plan) {
@@ -2229,17 +2335,24 @@
     if (plan.weeks.some(function (w) { return w.ppgShort; })) warns.push(t('w_ppgShort'));
     var issues = (plan.issues || []).filter(function (i) { return i.code !== 'overMax'; });
     if (issues.length) warns.push(t('qualityWarn', { list: issues.map(function (i) { return t('q_' + i.code, { n: i.week }); }).join(', ') }));
-    warns.forEach(function (w) { h += '<div class="box warn">' + esc(w) + '</div>'; });
-    h += rampHtml(plan);
-    if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) h += '<div class="box ok">' + esc(t('hillyPlan')) + '</div>';
-    h += enduranceBoxHtml(plan);
+    // F41: every remark of the plan in one folded banner, with the week pattern and the load summary
+    // (open by default when one of them is a warning; then kept as the runner left it)
+    var notes = warns.map(function (w) { return '<div class="box warn">' + esc(w) + '</div>'; });
+    var ramp = rampHtml(plan);
+    if (ramp) notes.push(ramp);
+    if (plan.hilly && Track.sessions(plan).some(function (s) { return s.type === 'X'; })) notes.push('<div class="box ok">' + esc(t('hillyPlan')) + '</div>');
+    var eb = enduranceBoxHtml(plan);
+    if (eb) notes.push(eb);
     // Long runs: peak below the advised one for the distance, or faster rises to reach it (PRD › Long runs)
     var lg = plan.long, dn = t('d' + plan.raceKey).toLowerCase();
-    if (lg && lg.limit === 'time') h += '<div class="box info">' + esc(t('longPeakTime', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.planned), m: Calc.fmtMinutes(maxWeekly() || 0) })) + '</div>';
-    else if (lg && lg.limit === 'load') h += '<div class="box info">' + esc(t('longPeakLoad', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.planned) })) + '</div>';
-    else if (lg && lg.peak < lg.cap) h += '<div class="box info">' + esc(t('longPeakLow', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.cap), dist: dn })) + '</div>';
-    if (lg && lg.nAcc) h += '<div class="box info">' + esc(t(lg.nAcc === 1 ? 'longFastOne' : 'longFast', { k: lg.nAcc, c: Calc.fmtMinutes(Math.min(lg.peak, lg.cap)) })) + '</div>';
-    return h + weekLineHtml(plan) + loadHtml(plan); // two lines of the same look, one after the other
+    if (lg && lg.limit === 'time') notes.push('<div class="box info">' + esc(t('longPeakTime', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.planned), m: Calc.fmtMinutes(maxWeekly() || 0) })) + '</div>');
+    else if (lg && lg.limit === 'load') notes.push('<div class="box info">' + esc(t('longPeakLoad', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.planned) })) + '</div>');
+    else if (lg && lg.peak < lg.cap) notes.push('<div class="box info">' + esc(t('longPeakLow', { p: Calc.fmtMinutes(lg.peak), c: Calc.fmtMinutes(lg.cap), dist: dn })) + '</div>');
+    if (lg && lg.nAcc) notes.push('<div class="box info">' + esc(t(lg.nAcc === 1 ? 'longFastOne' : 'longFast', { k: lg.nAcc, c: Calc.fmtMinutes(Math.min(lg.peak, lg.cap)) })) + '</div>');
+    var n = notes.length, bad = warns.length > 0 || notes.some(function (x) { return x.indexOf('box warn') >= 0; });
+    var title = n > 1 ? t('planNotes', { n: n }) : n === 1 ? t('planNotes1') : t('planNotes0');
+    return h + '<details class="plan-notes' + (bad ? ' has-warn' : '') + '"' + keepOpen('notes', bad) + '><summary>' + (bad ? '<span class="pn-dot" aria-hidden="true">!</span>' : '') +
+      esc(title) + '</summary><div class="pn-body">' + notes.join('') + weekLineHtml(plan) + loadHtml(plan) + '</div></details>';
   }
   /** F31: the endurance index of the plan and what it changes (5k / 10k: the specific phase; half / marathon: nothing yet). */
   function enduranceBoxHtml(plan) {
@@ -2853,6 +2966,15 @@
       state.prefs.rotation = to === 'next' ? (cur + 1) % n : to === 'prev' ? (cur - 1 + n) % n : 0;
       changed();
     });
+    // F39: "?" next to a question shows or hides its help line
+    $('#setupForm').addEventListener('click', function (e) {
+      var q = e.target.closest('.qhint');
+      if (!q) return;
+      e.preventDefault();
+      var h = document.getElementById(q.getAttribute('aria-controls')), on = h.classList.toggle('q-off') === false;
+      q.setAttribute('aria-expanded', on);
+      q.classList.toggle('on', on);
+    });
     $('#raceAdd').addEventListener('click', function (e) {
       var b = e.target.closest('[data-add-race]');
       if (b) addRace(b.getAttribute('data-add-race'));
@@ -2891,6 +3013,7 @@
         if (!editing) startEdit();
         if (narrow.matches && $('#setupForm.wizard')) wizGo(3);
         var rp = $('#rotPreview');
+        $('#briefWeekRow').open = true; // F40: the week pattern is in the summary card
         if (rp && !rp.hidden) rp.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
@@ -2961,6 +3084,7 @@
     renderResult();
   }
 
+  setupHints();
   bind();
   refreshStalePlan();
   // "Edit my plan" left unfinished (page closed): reopen the form with those changes, "Cancel" gives back the saved plan's inputs.

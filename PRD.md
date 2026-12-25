@@ -630,6 +630,25 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
     - opens on this week (open, marked "This week", brought into view); the other weeks folded;
     - week head: dates, phase, three chips (running time, km, quality minutes); under it, one line with the load (and its change), the quality share and the time with PPG;
     - **one row a day, rest days included** ("Rest", grey). A session row opens the session window; the box on its right marks it done (same as "Done" in the feedback). Today's day in bold green.
+- **F39 Short form (decided 2026-12-25):** same settings, same calculations; only where things are and the wording change.
+  - **In view, step by step:**
+    - step 1: distance, race date, target time, preparation line;
+    - step 2 "You today": sex, running regularly for, km a week + longest run (one row), injury of 2 weeks or more in the last 12 months, a recent race;
+    - step 3: runs a week, days.
+  - **"Refine" (folded, one per step)**, its line saying what is filled in ("2 filled in", step 3: "PPG 1 · max 6 h 00"):
+    - step 1: races already run on the distance, race name, D+;
+    - step 2: age, runs a week now, structured plan before, VO2max, endurance index (3′ + 12′ test), heart rate and Fuel2Run;
+    - step 3: PPG, option A / B, double-threshold days, max weekly time.
+  - **"?" help:** each fixed help line under a question folds behind a "?" next to it (a tap shows it, another hides it). Help lines written by the app (≈ time a week, PPG, D+ of a hilly race…) stay in view. Shorter questions; the details moved into their help line.
+- **F40 "Your plan at a glance" (decided 2026-12-25):** the tier (F33), the chance (F34), the week pattern (F19) and week 1 used to be in three places of the form; one card above "Build my plan" now shows them, one line each:
+  - Tier "Tier 3 · Intermediate" · change (opens the tier details and the 1–5 pick);
+  - Chances "70 % chance" · details (the whole chance card);
+  - Week "Tue Tempo · Wed Easy · …" · see (the week grid and "Another rotation");
+  - Week 1 "3 h 35 of running (114 % of your current volume)". Above 130 % (F33), the warning shows here, before building.
+  - On a phone, the card is on step 3, right above the button.
+- **F41 Plan remarks and "Progress" (decided 2026-12-25):**
+  - **Plan tab:** the plan's remarks (warnings, start lightened, hilly plan, endurance index, long runs), the week pattern and "Load under control" sit in one folded banner, "2 notes on your plan". It opens by itself when one of them is a warning (orange); then it stays as the runner left it. Week heads: see F38.
+  - **Progress tab:** "My paces" first: easy pace (and HR zone), tempo 3′ / 6′ / 10′, LT2 (and HR). Then three folded blocks, each kept open or closed as the runner left it: "All my paces" (threshold summary, rep paces, equivalent times, HR zones), "My load" (planned / actual chart), "Check-ins and tests" (check-ins every 3 weeks, re-test, 3′ + 12′ test).
 
 ## Data
 All data stays on the user's computer (browser storage). No account, no server.
