@@ -34,12 +34,13 @@
     // V4 (next run): usual start time, outfit city (never the device location) and "I feel the cold".
     // Per session, the journal keeps its own time (times, by Track.sid) and its moved day (moves, by Track.sid).
     // here: "my location" was the last choice (a flag only), so the card locates again when the browser allows it.
-    next: { time: '07:00', city: null, cold: false, here: false }
+    next: { time: '07:00', city: null, cold: false, here: false },
+    noStats: false // F48: the runner asked not to be counted (Privacy)
   };
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-26a';
+  var APP_RELEASE = '2026-12-26d';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -282,6 +283,7 @@
     $all('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
     $all('[data-i18n-ph]').forEach(function (el) { el.placeholder = t(el.getAttribute('data-i18n-ph')); });
     hintLabels();
+    renderLegalLinks();
     $all('#langSwitch button').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-lang') === LANG); });
     versionLine();
   }
@@ -574,6 +576,7 @@
   }
   function wizGo(step) {
     wizStep = Math.max(1, Math.min(3, step));
+    if (wizardOn() && wizStep > 1) countUse('etape-' + wizStep);
     renderWizard();
     window.scrollTo(0, 0);
   }
@@ -807,6 +810,7 @@
     $('#saveAsNew').hidden = !(state.plan && editing);
     $('#clearBtn').hidden = !!state.plan; // with a plan: "New plan" in the ⋯ menu
     renderFollow();
+    renderChanges();
     renderSaved();
     renderWizard();
     if (!f) renderRotPreview(); // its "from next Monday" note depends on the edit in progress
@@ -864,6 +868,9 @@
     return ['errMinWeeks', p];
   }
   function build() {
+    // F48: a new plan shows the building screen; an update shows what it changed (not "Save as a new plan")
+    var isNew = !state.plan, isCopy = asNew;
+    var before = editSnap && state.plan ? { race: editSnap.race, profile: editSnap.profile, prefs: editSnap.prefs, plan: state.plan } : null;
     state.errors = validate();
     if (!state.errors.length && ppgShortage() && state.prefs.ppgMode !== 'double') {
       renderErrors();
@@ -897,6 +904,7 @@
         state.currentId = null;
         autoStore(false);
       } else if (edited) autoStore(true); // "Edit my plan": the same entry of "My plans" follows the new inputs
+      if (before && !isCopy) { before.at = state.plan.builtAt; changedFrom = before; }
     }
     save();
     renderErrors();
@@ -910,6 +918,175 @@
       $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     else if (state.errors.length && !wasEditing) $('#errors').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (state.errors.length) return;
+    if (isNew) { showBuilding(); countUse('plan-construit'); }
+    else if (before) countUse('plan-modifie');
+  }
+
+  /* ---------- F48: "Building your plan" (a new plan) and "What changed" (after "Update my plan") ---------- */
+  var BUILD_STEP_MS = 500;
+  /** The plan is already built: four real results shown one after the other, then the plan. "Skip", a click outside or
+   *  Escape closes it. Never on an update, nor when the device asks for less motion. */
+  function showBuilding() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var plan = state.plan, pc = plan.paces, km = planKmInfo(plan), tier = cardTier(), v = probView(), ts = targetSec(), steps = [];
+    function rep(sec) { return P(pc.tempo.filter(function (x) { return x.sec === sec; })[0].mid); }
+    if (tier) steps.push([t('bsTier'), t('tierLine', { n: tier, name: t('tierName' + tier) })]);
+    steps.push([t('bsPaces'), t('bsPacesVal', { a: P(pc.easyFast), b: P(pc.easySlow), c: rep(180), d: rep(600) })]);
+    steps.push([t('bsWeeks', { n: plan.weeks.length }), km ? t('bsKmVal', { a: Math.round(km.min), b: Math.round(km.max) }) : '']);
+    if (v.main) steps.push([t('bsChance'), t('bsChanceVal', { p: t('probPct', { p: v.pct }), of: t(v.of), m: Calc.fmtTime(ts) })]);
+    var m = showModal('<h3 id="modalTitle">' + esc(t('bsTitle')) + '</h3><div class="bs-bar"><span></span></div><ul class="bs-list">' +
+      steps.map(function (x) {
+        return '<li><span class="bs-ico" aria-hidden="true">✓</span><span><b>' + esc(x[0]) + '</b><small>' + esc(x[1]) + '</small></span></li>';
+      }).join('') + '</ul><button type="button" class="link bs-skip" data-close>' + esc(t('bsSkip')) + '</button>');
+    m.classList.add('building');
+    m.querySelector('.bs-skip').focus();
+    var li = m.querySelectorAll('.bs-list li'), bar = m.querySelector('.bs-bar span');
+    steps.forEach(function (x, i) {
+      setTimeout(function () { li[i].classList.add('on'); bar.style.width = Math.round((i + 1) / steps.length * 100) + '%'; }, BUILD_STEP_MS * (i + 1));
+    });
+    setTimeout(function () { if (m.parentNode) closeModal(); }, BUILD_STEP_MS * steps.length + 600);
+  }
+  var changedFrom = null; // inputs and plan before the last update { race, profile, prefs, plan, at: build time of the new plan }
+  /** What the runner looks at in a plan, for the state on screen. */
+  function planFacts() {
+    var r = state.race, ts = targetSec(), v = probView(), km = planKmInfo(state.plan), tier = cardTier(), info = prepInfo();
+    return {
+      goal: esc(t('d' + r.distance) + (ts ? ' · ' + Calc.fmtTime(ts) : '')),
+      date: r.date ? esc(fmtDate(r.date)) : '',
+      weeks: info && info.weeks ? esc(t('chWeeksVal', { n: info.weeks })) : '',
+      runs: esc(t('chPerWeek', { n: state.prefs.runs })), ppg: esc(t('chPerWeek', { n: state.prefs.ppg })),
+      tier: tier ? esc(t('tierLine', { n: tier, name: t('tierName' + tier) })) : '',
+      lt2: P(state.plan.paces.lt2) + ' /km',
+      km: km ? esc(t('briefKmVal', { a: Math.round(km.min), b: Math.round(km.max) })) : '',
+      pct: v.main ? esc(t('probPct', { p: v.pct })) : '', week: briefWeekHtml()
+    };
+  }
+  /** The same facts for the plan before the update: its inputs take the place of the current ones for the calculation only. */
+  function factsBefore(b) {
+    var keep = { race: state.race, profile: state.profile, prefs: state.prefs, plan: state.plan };
+    try {
+      ['race', 'profile', 'prefs', 'plan'].forEach(function (k) { state[k] = b[k]; });
+      return planFacts();
+    } finally { Object.keys(keep).forEach(function (k) { state[k] = keep[k]; }); }
+  }
+  /** Shown above the summary until closed, or until the plan is built again. Only what differs, plus the chances. */
+  function renderChanges() {
+    var el = $('#changesCard'), rows = '', diff = false;
+    el.hidden = true; el.innerHTML = '';
+    if (!changedFrom || !following() || changedFrom.at !== state.plan.builtAt) return;
+    var a = factsBefore(changedFrom), b = planFacts();
+    [['goal', 'chGoal'], ['date', 'chDate'], ['weeks', 'chWeeks'], ['runs', 'chRuns'], ['ppg', 's_PPG'], ['tier', 'briefTier'], ['lt2', 'mpLt2'],
+      ['km', 'briefKm'], ['pct', 'briefChance'], ['week', 'briefWeek']].forEach(function (x) {
+      var k = x[0], same = a[k] === b[k], val;
+      if (!b[k] || (same && k !== 'pct')) return;
+      if (!same) diff = true;
+      val = same ? '<span class="muted">' + t('chSame', { v: b[k] }) + '</span>' : k === 'week' || !a[k] ? b[k] : a[k] + ' → <b>' + b[k] + '</b>';
+      rows += '<div class="brief-row b-static"><span class="b-k">' + esc(t(x[1])) + '</span><span class="b-v">' + val + '</span></div>';
+    });
+    if (!diff) return;
+    el.hidden = false;
+    el.innerHTML = '<div class="ch-head"><h3>' + esc(t('chTitle')) + '</h3><button type="button" class="ch-x" data-ch-close aria-label="' + esc(t('close')) + '">×</button></div>' + rows;
+  }
+
+  /* ---------- F48: contact, privacy, legal notice, usage counts (addresses in js/config.js; empty = switched off) ---------- */
+  function cfg(k) { var c = window.T2R_CONFIG || {}; return c[k]; }
+  function cfgUrl(k) { var u = String(cfg(k) || '').trim(); return /^https:\/\/[^\s]+$/.test(u) ? u : ''; }
+  var counted = {}; // each action counts once per visit
+  /** Counts a visit ('/') or an action, by name only: no cookie, no answer, no time. Not on this computer (tests). */
+  function countUse(name) {
+    var u = cfgUrl('statsUrl');
+    if (!u || state.noStats || counted[name]) return;
+    var local = !/^https?:$/.test(location.protocol) || /^(localhost$|127\.|10\.|192\.168\.|\[::1\])/.test(location.hostname);
+    if (local && cfg('statsLocal') !== true) return;
+    counted[name] = true;
+    try {
+      fetch(u + '?p=' + encodeURIComponent(name) + (name === '/' ? '' : '&e=true') + '&rnd=' + Math.random().toString(36).slice(2, 8),
+        { mode: 'no-cors', credentials: 'omit', referrerPolicy: 'no-referrer', keepalive: true }).catch(function () { /* offline or blocked: not counted */ });
+    } catch (e) { /* old browser: not counted */ }
+  }
+  function renderLegalLinks() {
+    $('#legalLinks').innerHTML = (cfgUrl('contactUrl') ? ['contact'] : []).concat(['privacy', 'legal']).map(function (k) {
+      return '<button type="button" class="link" data-info="' + k + '">' + esc(t(k)) + '</button>';
+    }).join('');
+  }
+  function openInfo(k) { if (k === 'contact') contactModal(); else infoModal(k); }
+  function infoModal(k) {
+    var ct = !!cfgUrl('contactUrl'), st = !!cfgUrl('statsUrl'), h = '';
+    function sec(title, body) { return '<h4>' + esc(t(title)) + '</h4>' + body; }
+    function par(key, vars) { return '<p>' + esc(t(key, vars)) + '</p>'; }
+    if (k === 'privacy') {
+      h = sec('pvWho', '<p>' + esc(t('pvWhoTxt', { n: cfg('publisher') || '—' })) + (ct ? ' ' + esc(t('pvWhoContact')) + ' <button type="button" class="link" data-info="contact">' + esc(t('pvWhoLink')) + '</button>' : '') + '</p>') +
+        sec('pvStay', par('pvStayTxt')) +
+        sec('pvOut', '<ul>' + ['pvHost', 'pvWx', 'pvApps'].concat(ct ? ['pvContact'] : [], st ? ['pvStats'] : []).map(function (x) {
+          return '<li>' + esc(t(x)) + '</li>';
+        }).join('') + '</ul>' + (st ? '<label class="info-stats"><input type="checkbox" data-stats-on' + (state.noStats ? '' : ' checked') + '> ' + esc(t('pvStatsOn')) + '</label>' : '')) +
+        (ct || st ? sec('pvRights', '<p>' + esc(t('pvRightsTxt') + (ct ? ' ' + t('pvRightsHow') : '') + ' ' + t('pvCnil')) + '</p>') : '') +
+        '<p class="muted small">' + esc(t('pvDate')) + '</p>';
+    } else h = sec('lgPub', par('lgPubTxt')) + sec('lgHost', par('lgHostTxt')) + sec('lgUse', par('lgUseTxt')) + sec('lgCredits', par('lgCreditsTxt'));
+    var m = showModal('<div class="modal-head"><h3 id="modalTitle">' + esc(t(k)) + '</h3><button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>' +
+      '<div class="info">' + h + '</div>', function (e) {
+      var b = e.target.closest('[data-info]');
+      if (b) openInfo(b.getAttribute('data-info'));
+    });
+    m.querySelector('.modal').classList.add('wide');
+    m.addEventListener('change', function (e) {
+      if (!e.target.hasAttribute('data-stats-on')) return;
+      state.noStats = !e.target.checked;
+      save();
+    });
+    m.querySelector('[data-close]').focus();
+  }
+  var ctDraft = { kind: 'bug', message: '', email: '' }; // kept for the visit if the window is closed before sending
+  function contactModal() {
+    var kinds = [['bug', 'ctBug'], ['idea', 'ctIdea'], ['question', 'ctQuestion']];
+    var m = showModal('<div class="modal-head"><h3 id="modalTitle">' + esc(t('contact')) + '</h3><button type="button" class="link" data-close>' + esc(t('close')) + '</button></div>' +
+      '<form class="ct" novalidate><div class="seg" role="group" aria-label="' + esc(t('ctKind')) + '">' + kinds.map(function (x) {
+        return '<button type="button" data-ct-kind="' + x[0] + '">' + esc(t(x[1])) + '</button>';
+      }).join('') + '</div>' +
+      '<label class="field"><span>' + esc(t('ctMsg')) + '</span><textarea name="message" maxlength="4000" aria-describedby="ctErr1"></textarea></label><p class="ct-err" id="ctErr1" role="alert"></p>' +
+      '<label class="field"><span>' + esc(t('ctMail')) + '</span><input type="email" name="email" autocomplete="email" maxlength="200" placeholder="' + esc(t('ctMailPh')) + '" aria-describedby="ctErr2"></label><p class="ct-err" id="ctErr2" role="alert"></p>' +
+      // Trap for robots: people never see this field
+      '<div class="ct-trap" aria-hidden="true"><input type="text" name="_gotcha" tabindex="-1" autocomplete="off"></div>' +
+      '<p class="ct-note">' + esc(t('ctNote')) + ' <button type="button" class="link" data-info="privacy">' + esc(t('ctMore')) + '</button></p>' +
+      '<p class="ct-err" id="ctErr3" role="alert"></p><button type="submit" class="btn-primary wide">' + esc(t('ctSend')) + '</button></form>', function (e) {
+      var kd = e.target.closest('[data-ct-kind]'), inf = e.target.closest('[data-info]');
+      if (kd) { ctDraft.kind = kd.getAttribute('data-ct-kind'); kind(); }
+      else if (inf) openInfo(inf.getAttribute('data-info'));
+    });
+    var f = m.querySelector('form'), msg = f.elements.message, mail = f.elements.email, send = f.querySelector('[type=submit]');
+    function err(i, k) { m.querySelector('#ctErr' + i).textContent = k ? t(k) : ''; }
+    function kind() {
+      [].forEach.call(f.querySelectorAll('[data-ct-kind]'), function (b) {
+        var on = b.getAttribute('data-ct-kind') === ctDraft.kind;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on);
+      });
+      msg.placeholder = t('ctPh_' + ctDraft.kind);
+    }
+    msg.value = ctDraft.message; mail.value = ctDraft.email;
+    kind();
+    f.addEventListener('input', function () { ctDraft.message = msg.value; ctDraft.email = mail.value; err(1); err(2); });
+    f.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var text = msg.value.trim(), addr = mail.value.trim();
+      err(1, text ? '' : 'ctErrMsg'); err(2, addr && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr) ? 'ctErrMail' : ''); err(3);
+      if (m.querySelector('#ctErr1').textContent) { msg.focus(); return; }
+      if (m.querySelector('#ctErr2').textContent) { mail.focus(); return; }
+      var data = { type: ctDraft.kind, message: text, version: APP_RELEASE, lang: LANG, browser: navigator.userAgent, _gotcha: f.elements._gotcha.value };
+      if (addr) data.email = addr;
+      send.disabled = true; send.textContent = t('ctSending');
+      fetch(cfgUrl('contactUrl'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }).then(function (r) {
+        if (!r.ok) throw new Error(r.status === 429 ? 'many' : 'send');
+        ctDraft = { kind: 'bug', message: '', email: '' };
+        if (!m.parentNode) return;
+        f.innerHTML = '<div class="box ok" role="status"><b>' + esc(t('ctDone')) + '</b>' + (addr ? ' ' + esc(t('ctDoneMail')) : '') + '</div>';
+      }).catch(function (x) {
+        send.disabled = false; send.textContent = t('ctSend');
+        err(3, x && x.message === 'many' ? 'ctErrMany' : 'ctErrSend');
+      });
+    });
+    if (!narrow.matches) msg.focus(); // on a phone the keyboard would hide the form
   }
   /* ---------- F19: another rotation on a plan already started applies from the next Monday ---------- */
   function rotFrom() { return Plan.weekAfter(todayIso()); }
@@ -1105,7 +1282,7 @@
     confirmBox(t('confirmClearTitle'), t('confirmClearText'), t('clearOk'), function () {
       autoStore(false); // the plan on screen stays in "My plans"
       var fresh = clone(DEFAULT);
-      fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next;
+      fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next; fresh.noStats = state.noStats;
       Object.keys(state).forEach(function (k) { delete state[k]; });
       merge(state, fresh);
       editing = true; editSnap = null; wizStep = 1; prepOpen = false; resetRaces(); racePick = '5k';
@@ -1119,7 +1296,7 @@
     confirmBox(t('confirmNewTitle'), t('confirmNewText'), t('newOk'), function () {
       autoStore(false);
       var fresh = clone(DEFAULT);
-      fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next;
+      fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next; fresh.noStats = state.noStats;
       fresh.profile = clone(state.profile); fresh.prefs = clone(state.prefs); fresh.prefs.rotation = 0;
       Object.keys(state).forEach(function (k) { delete state[k]; });
       merge(state, fresh);
@@ -1229,6 +1406,7 @@
     var groups = [['menuPlans', [['plans', t('myPlans') + (state.saved.length ? ' (' + state.saved.length + ')' : '')], ['new', t('newPlan')]]],
       ['menuShare', [['ics', t('exportIcs')], ['print', t('print')], ['export', t('exportFile')]]],
       ['menuData', [['import', t('importFile')], ['clear', t('clearValues')]]]];
+    if (cfgUrl('contactUrl')) groups.splice(2, 0, ['menuHelp', [['contact', t('contact')]]]); // F48
     return '<div class="more"><button type="button" class="more-btn" data-action="more" aria-haspopup="true" aria-expanded="false" aria-label="' + esc(t('more')) + '" title="' + esc(t('more')) + '">⋯</button>' +
       '<div class="more-menu" role="menu" hidden>' + groups.map(function (g, i) {
         return (i ? '<hr>' : '') + '<p class="more-h" role="presentation">' + esc(t(g[0])) + '</p>' + g[1].map(function (x) {
@@ -1451,6 +1629,7 @@
     if (field === 'done') f.done = el.checked;
     else if (field === 'rpe') { f.rpe = el.value; if (el.value) f.done = true; }
     else f[field] = el.value;
+    if ((field === 'done' && f.done) || (field === 'rpe' && f.rpe)) countUse('seance-notee');
     if (!f.done && !f.rpe && !f.dur && !f.note) delete state.feedback[id]; else state.feedback[id] = f;
     syncEntry();
     save();
@@ -2967,6 +3146,7 @@
 
   /* ---------- events ---------- */
   function changed() {
+    if (!state.plan) countUse('formulaire-commence');
     save();
     renderControls();
     renderProb();
@@ -3062,6 +3242,13 @@
       if (e.target.closest('[data-action="edit"]')) startEdit();
       else if (e.target.closest('[data-action="plans"]')) plansModal();
     });
+    $('#changesCard').addEventListener('click', function (e) {
+      if (e.target.closest('[data-ch-close]')) { changedFrom = null; renderChanges(); }
+    });
+    $('#legalLinks').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-info]');
+      if (b) openInfo(b.getAttribute('data-info'));
+    });
     $('#cancelEdit').addEventListener('click', cancelEdit);
     $('#rotPreview').addEventListener('click', function (e) {
       var b = e.target.closest('[data-rot]');
@@ -3113,6 +3300,7 @@
       if (e.target.closest('[data-action="more"]')) { toggleMore(); return; }
       if (e.target.closest('.more-menu')) toggleMore(false);
       if (e.target.closest('[data-action="plans"]')) { plansModal(); return; }
+      if (e.target.closest('[data-action="contact"]')) { contactModal(); return; }
       if (e.target.closest('[data-action="new"]')) { newPlan(); return; }
       if (e.target.closest('[data-action="clear"]')) { clearAll(); return; }
       if (e.target.closest('[data-action="editWeek"]')) {
@@ -3217,4 +3405,5 @@
   if (state.plan) state.tab =upcoming(state.plan).length ? 'next' : 'plan';
   if (state.plan && !editing) save(); // a plan from before auto-save goes into "My plans" now
   renderAll();
+  countUse('/'); // F48: one visit
 })();

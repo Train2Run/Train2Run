@@ -1484,6 +1484,14 @@
   ok(vs.length >= 7 && vs.every(function (x) { return x && x === vs[0]; }),
     'Every css / js file of this page carries the same ?v= stamp (index.html: the same, and APP_RELEASE in app.js)', vs[0] + ' × ' + vs.length);
 
+  /* ---------- F48: contact, privacy, usage counts ---------- */
+  section('F48 Settings and privacy');
+  var cf = window.T2R_CONFIG || {};
+  ok(!!String(cf.publisher || '').trim(), 'config.js names the person responsible for the data (Privacy)', cf.publisher);
+  ok([cf.contactUrl, cf.statsUrl].every(function (u) { return u === '' || /^https:\/\/[^\s]+$/.test(u); }) && cf.statsLocal === false,
+    'Contact and count addresses are empty (feature off) or start with https://; visits on this computer are not counted');
+  ok(!/@/.test(JSON.stringify(cf)), 'No email address in config.js');
+
   /* ---------- i18n ---------- */
   section('Languages');
   var missing = Object.keys(I18N.en).filter(function (k) { return !(k in I18N.fr); })

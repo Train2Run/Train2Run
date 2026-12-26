@@ -1,4 +1,10 @@
 /* Train2Run — same visual family as Fuel2Run */
+/* F48: Inter served with the app (no call to Google Fonts).
+   Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter), SIL Open Font License 1.1 (https://openfontlicense.org) */
+@font-face { font-family: Inter; font-style: normal; font-weight: 400 800; font-display: swap; src: url(fonts/inter-latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Inter; font-style: italic; font-weight: 800; font-display: swap; src: url(fonts/inter-latin-800-italic.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
   --green: #2e8656; --green-dark: #1f6640; --green-soft: #e8f5ee; --green-line: #c9e6d5;
   --ink: #242428; --muted: #6d6d78; --line: #e6e6eb; --line-strong: #cfcfd6;
@@ -297,6 +303,46 @@ button:disabled { opacity: 0.4; cursor: default; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .modal-head h3 { margin: 0; }
 .modal-head .tag { font-size: 0.95rem; }
+
+/* F48: links under the form, contact form, privacy and legal notice */
+.legal-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.legal-links .link { font-weight: 600; padding: 4px 0; }
+.ct { margin-top: 12px; }
+.ct .field { margin: 12px 0 0; }
+.ct .field > span { font-size: 0.88rem; font-weight: 700; text-transform: none; letter-spacing: 0; color: var(--ink); }
+.ct textarea, .ct input[type=email] { border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white); color: var(--ink); font: inherit; padding: 8px 9px; width: 100%; }
+.ct textarea { min-height: 120px; resize: vertical; }
+.ct textarea:focus, .ct input[type=email]:focus { outline: 2px solid var(--green-line); border-color: var(--green); }
+.ct p.ct-note { margin: 12px 0 0; color: var(--muted); font-size: 0.82rem; }
+.ct p.ct-err { margin: 6px 0 0; color: var(--red-ink); font-size: 0.85rem; font-weight: 600; }
+.ct p.ct-err:empty { display: none; }
+.ct .ct-trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.info h4 { margin: 16px 0 4px; font-size: 0.92rem; color: var(--green-dark); }
+.info p, .info li { font-size: 0.88rem; line-height: 1.5; margin: 0 0 6px; }
+.info ul { margin: 0; padding-left: 18px; }
+.info .link, .ct-note .link { text-align: left; }
+.info .info-stats { display: flex; gap: 8px; align-items: center; margin: 8px 0 0; font-size: 0.88rem; font-weight: 600; cursor: pointer; }
+
+/* F48: "Building your plan" (a new plan only) and "What changed" (after an update) */
+.modal-back.building { background: var(--page); }
+.building .modal { max-width: 400px; border-color: var(--green-line); }
+.bs-bar { height: 5px; border-radius: 99px; background: var(--green-line); overflow: hidden; margin: 4px 0 8px; }
+.bs-bar span { display: block; height: 100%; width: 0; background: var(--green); transition: width 0.45s ease-out; }
+.bs-list { list-style: none; margin: 0; padding: 0; }
+.bs-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); color: var(--muted); }
+.bs-list li:first-child { border-top: 0; }
+.bs-ico { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--line-strong); color: transparent; font-size: 0.75rem; font-weight: 800; line-height: 16px; text-align: center; }
+.bs-list b { display: block; font-size: 0.92rem; }
+.bs-list small { display: block; font-size: 0.82rem; min-height: 1.4em; visibility: hidden; }
+.bs-list li.on { color: var(--ink); }
+.bs-list li.on .bs-ico { background: var(--green); border-color: var(--green); color: var(--white); }
+.bs-list li.on small { visibility: visible; color: var(--muted); }
+.bs-skip { display: block; margin: 8px 0 0 auto; color: var(--muted); }
+.card.changes { background: var(--green-soft); margin-bottom: 10px; }
+.changes .ch-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.changes .ch-head h3 { margin: 0; }
+.changes .ch-x { background: none; border: 0; color: var(--muted); font-size: 1.2rem; line-height: 1; padding: 6px 8px; margin: -6px -8px -6px 0; cursor: pointer; }
+.changes .brief-row { border-top-color: var(--green-line); }
 
 /* Calendar */
 .cal-head { display: flex; align-items: center; gap: 12px; }

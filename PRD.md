@@ -515,7 +515,7 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
     - "Undo" on the banner;
     - fields changed after prefill (which ones);
     - sessions moved.
-  - **How:** a cookie-free, privacy-friendly visit counter (e.g. GoatCounter) mentioned in the footer, plus a few test runners with a short questionnaire. To be decided before building.
+  - **How:** a cookie-free visit counter (GoatCounter, in place since F48 for the form, plans and rated sessions; the "Next run" actions above are not counted yet), plus a few test runners with a short questionnaire.
   - **Decision rules:**
     - over 40 % of long runs ≥ 1 h 30 launch Fuel2Run → show a fuel summary (g/h, ml/h) right in the card;
     - the same fields are often changed in Fuel2Run → fix what is sent (e.g. the estimated distance);
@@ -685,8 +685,18 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - **Weeks, ticking Done** on a run with no RPE yet opens one line under it: "How hard was it? (1–10)" with ten buttons and "later". One tap saves the RPE (and so the real load). Not for PPG.
   - **Session window:** main set, pace, HR and notes in view; warm-up, recoveries, cool-down, duration, distance, target effort and load folded under "See the details ▾" ("Hide the details ▴"), kept open or closed for the visit. Start time, move and feedback below, unchanged.
 
+- **F48 Building screen, what changed, contact, privacy, legal notice, usage counts (decided 2026-12-26):**
+  - **Building screen, for a new plan only:** the plan is ready at once; "Building your plan" then shows four real results one after the other (tier, paces, weeks and km, chances), about 2.5 s in all. "Skip", Escape or a click outside closes it. Never on an update, a check-in, a re-test or a silent refresh, nor when the device asks for less motion. Nothing invented: every line is a figure of the plan.
+  - **"What changed", after "Update my plan":** a green box above the summary, old → new, only for what differs (goal, race date, preparation, running sessions, PPG, tier, LT2 pace, km a week, week pattern), plus the chances, "unchanged" when they are. Closed with ×; gone at the next build. No box when nothing changed, nor after "Save as a new plan".
+  - **Contact:** link under the form and in the ⋯ menu (group "Help"). A bug / an idea / a question, message, optional email. Sent with it: app version, language, browser. Never the plan (heart rate and injury would go to an outside service). If sending fails, the text stays. Service: Formhook.
+  - **Privacy and Legal notice:** links under the form, FR and EN. Privacy names the person responsible (`publisher` in config.js), what stays in the browser, what leaves it and to whom, how long it is kept, and the rights. Contact and counts are described there only when they are on. No email address shown anywhere in the app.
+  - **Usage counts (GoatCounter, no cookie, no outside script):** one visit; then once per visit each: form started, step 2, step 3, plan built, plan changed, session rated. Never an answer, a time, a heart rate or an injury. "Count my visits" in Privacy turns it off for good on this device. Nothing is counted on localhost or from a local file.
+  - **Settings:** `js/config.js` holds the name and the two addresses. An empty address switches the feature off.
+  - **To do by hand:** messages and counts are deleted after 12 months at most (GoatCounter: data retention set to 365 days; Formhook has no automatic deletion).
+  - **Font:** Inter comes from `fonts/`, no longer from Google Fonts.
+
 ## Data
-All data stays on the user's computer (browser storage). No account, no server.
+All data stays on the user's computer (browser storage). No account, no server of our own. What leaves the browser: see F48, "Privacy".
 - **Race:** name, date, distance, target time, D+, start date, duration in weeks, and which of the two the user typed.
 - **Profile:** weight, age, sex, years of regular running (1–5), km a week, injury (yes / no), chosen tier (empty = computed), races finished per distance (F34: empty, 0, 1 = 1–2, 3 = 3 or more), runs a week now (F35: empty, 2 = 2 or fewer, 3–7), structured plan before (F35: empty, yes, no), month of each race ('' not said, 'YYYY-MM', 'old'), VO2max, race times per distance, half-Cooper and Cooper distances, max HR, HR at thresholds 1 and 2, level (plans made before F33), longest run of the last 4 weeks (hours + minutes), 3′ + 12′ test (metres in 3′ and in 12′, F31).
 - **Preferences:** runs/week, PPG/week, PPG as second session yes/no, max weekly time, available days, double-session days (0–1, tier 5 only), option A/B for the 3rd quality day (half and marathon), language.
@@ -701,11 +711,11 @@ Same family as **Fuel2Run** (https://fuel2run.github.io/Fuel2Run/), so the two a
 - **Logo:** "TRAIN2RUN" in green, extra-bold italic capitals, top left; FR / EN toggle top right.
 - **Layout:** two panels on laptop, stacked on phone. Left: the setup form in three numbered steps — "1. Your goal", "2. Your profile", "3. Your training week" — each in a white card. **On a phone, while creating a plan,** one step per screen: a 3-part progress bar ("Step 1 of 3"), "Next" (checks only that step: its errors show and it stays) and "Back"; "Build my plan" and "Clear values" on step 3; "My plans" on step 1 only; the empty result panel is hidden on steps 2–3. If building fails, it goes back to the first step with an error. "Edit my plan" always shows the three steps together. Right: the result panel, with **three tabs**: **Next run** (FR "Prochaine sortie": what to do now — the check-in due (F20), the load advice (F14/F21), then the next-run card (F25–F28) with "See in the plan", which opens the Plan tab on that session; "No run left before the race" / "Your plan is over" when nothing is left; an orange dot on the tab, seen from the other tabs, while a check-in is open or an advice is not applied), **Plan** (a "Month | List" switch, the plan header — title, warnings, week pattern line, load check — then the calendar or the weeks) and **Progress** (a jump bar, then four sections in this order: your paces and HR (F4), your training load (F15), check-ins every 3 weeks (F20), re-test (F23)). A plan just built opens on Plan; coming back to the app opens on Next run (on Plan when no run is left). Older saves on the former Calendar, Paces & HR or Tracking tabs open on the matching view. Before a plan exists it shows a short title, one sentence on what the app does and a green "Build my plan" button.
 - **Create, then follow:** the form is for creating or changing the plan, not for every visit. Once a plan exists, the form is replaced by **a one-line summary** (goal, distance · date · target · weeks, "Edit my plan") and the chances (% and label; the details on tap), and the plan takes the full width (on a phone: the summary, then straight to the next run). **"Edit my plan"** opens the form next to the plan with **"Update my plan"** and **"Cancel changes"** (gives back the inputs as they were). Building with errors keeps the form open on them.
-- **⋯ menu** (right of the tabs): My plans (n) · Export to calendar (.ics) · Print · Export (file) · Import · New plan · Clear values (in red). It closes on a click outside or Escape.
+- **⋯ menu** (right of the tabs), in groups (F47): My plans (n) · New plan; Export to calendar (.ics) · Print · Export (file); Contact (F48, when it is on); Import · Clear values (in red). It closes on a click outside or Escape.
 - **Colours** (same values as Fuel2Run): page #f7f7fa, cards white with a thin #e6e6eb border, text #242428, secondary text #6d6d78, main green #2e8656 (dark #1f6640, soft #e8f5ee). Warning orange #e07b00 and alert red #c62828, each with a soft background.
 - **Session colours** from that palette: Easy and Long Run = green (same easy pace), Tempo = orange, X-Session = red, PPG = dark grey, Rest = light grey. RPE tips use the same orange/red soft boxes as Fuel2Run's warnings.
 - **Wording:** the number of runs is always written "running sessions" (FR « séances de course à pied »), e.g. "Running sessions per week", "Go to 5 running sessions a week", never "runs" / « sorties »; only the session name "Long Run" / « Sortie longue » keeps its word.
-- **Type:** Inter (falls back to the system font offline), small grey uppercase field labels, bold headings.
+- **Type:** Inter, served with the app from `fonts/` (F48), small grey uppercase field labels, bold headings.
 - **Controls:** segmented buttons (selected = filled green, white text) for distance, sex, years of running, injury, load tier (computed tier underlined in green), A/B option and day picker; plain inputs with a 4 px radius; small line icons; cards with a 6 px radius and no shadows.
 - **Numbers first:** paces and heart rates in big bold figures, with the unit small next to them (e.g. **4'30"** /km).
 - **Next run card (V4):**
@@ -726,7 +736,7 @@ Same family as **Fuel2Run** (https://fuel2run.github.io/Fuel2Run/), so the two a
 - Opens by double-clicking `index.html`. Works offline.
 - Data saved in the browser (localStorage).
 - All text in one EN/FR dictionary file so both languages stay in sync.
-- No external APIs, except, for the V4 outfit block: Open-Meteo (weather and city search) and BigDataCloud's free reverse geocoding (town name for my position, only when I ask for my position). The rest of the app works offline. Google Calendar export uses a downloaded .ics file.
+- No external APIs, except, for the V4 outfit block: Open-Meteo (weather and city search) and BigDataCloud's free reverse geocoding (town name for my position, only when I ask for my position); and, once their address is filled in `js/config.js` (F48): Formhook (contact form) and GoatCounter (usage counts). The rest of the app works offline. Google Calendar export uses a downloaded .ics file.
 - V4: data goes to Dress2Run and Fuel2Run only through the link (after the `#`); no shared storage. Outfit rules come only from `outfit.js`, an identical copy of Dress2Run's; Train2Run invents no outfit or fuel rule.
 - `tests.html` runs the quality checks with the same JavaScript as the app, also by double-click.
 

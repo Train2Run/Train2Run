@@ -4,9 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Train2Run – plan d'entraînement méthode norvégienne</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400..800;1,800&display=swap">
-  <link rel="stylesheet" href="style.css?v=2026-12-26a">
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css?v=2026-12-26d">
 </head>
 <body>
   <div class="app">
@@ -24,6 +23,8 @@
       </header>
 
       <!-- Following a plan: one-line summary of the goal, chances and "Edit my plan" (the form below is hidden) -->
+      <!-- F48: after "Update my plan": what the change did -->
+      <section class="card brief changes" id="changesCard" hidden></section>
       <section class="card follow" id="followCard" hidden></section>
 
       <div id="setupForm">
@@ -312,6 +313,8 @@
       <button type="button" class="link small danger clear-link" id="clearBtn" data-i18n="clearValues"></button>
       </div>
       <p class="footer" data-i18n="footer"></p>
+      <!-- F48: contact, privacy, legal notice -->
+      <p class="footer legal-links" id="legalLinks"></p>
       <p class="footer app-version" id="appVersion"></p>
     </aside>
 
@@ -319,11 +322,12 @@
     <main class="panel result" id="result"></main>
   </div>
 
-  <script src="js/i18n.js?v=2026-12-26a"></script>
-  <script src="js/calc.js?v=2026-12-26a"></script>
-  <script src="js/plan.js?v=2026-12-26a"></script>
-  <script src="js/track.js?v=2026-12-26a"></script>
-  <script src="js/outfit.js?v=2026-12-26a"></script>
-  <script src="js/app.js?v=2026-12-26a"></script>
+  <script src="js/config.js?v=2026-12-26d"></script>
+  <script src="js/i18n.js?v=2026-12-26d"></script>
+  <script src="js/calc.js?v=2026-12-26d"></script>
+  <script src="js/plan.js?v=2026-12-26d"></script>
+  <script src="js/track.js?v=2026-12-26d"></script>
+  <script src="js/outfit.js?v=2026-12-26d"></script>
+  <script src="js/app.js?v=2026-12-26d"></script>
 </body>
 </html>
