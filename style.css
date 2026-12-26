@@ -601,9 +601,28 @@ details.week > .week-head:hover { background: var(--grey-soft); }
 
 /* Simplified form: optional marks, default start line, recent races, folded blocks */
 .opt { font-style: normal; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--muted); }
-.prep-auto { margin: 2px 0 4px; font-size: 0.9rem; }
-.prep-auto .link { margin-left: 6px; }
-#prepFields { margin-top: 4px; }
+#langSwitch { flex-shrink: 0; }
+/* F49: "Your goal" on three lines (laid out by the card's own width; narrow: D+ beside the distance, target below) */
+.step-block[data-step="1"] > .card { container-type: inline-size; }
+.g-row { display: grid; gap: 4px 12px; align-items: end; margin-bottom: 6px; }
+.g-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr) minmax(0, 1.1fr); }
+.g-2, .g-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+.g-row .field > input, .g-sel, .g-time { width: 100%; min-width: 0; height: 40px; box-sizing: border-box; }
+.g-sel { border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white); color: var(--ink); font: inherit; padding: 8px 9px; min-height: 38px; }
+.g-sel:focus { outline: 2px solid var(--green-line); border-color: var(--green); }
+.g-row .opt { font-size: 0.78rem; white-space: nowrap; }
+.g-time { display: flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white); padding: 0 8px 0 2px; min-height: 38px; }
+.g-time:focus-within { outline: 2px solid var(--green-line); border-color: var(--green); }
+.g-time input[type=number] { min-width: 0; border: 0; outline: 0; background: transparent; text-align: center; padding: 6px 2px; flex: 1 1 0; min-height: 0; -moz-appearance: textfield; appearance: textfield; }
+.g-time input::-webkit-inner-spin-button, .g-time input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.g-time span { color: var(--muted); font-size: 0.82rem; }
+.g-note { margin: 0 0 4px; }
+@container (max-width: 400px) {
+  .g-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .g-1 .g-target { grid-column: 1 / -1; grid-row: 2; }
+  .g-2 { grid-template-columns: minmax(0, 1fr); }
+  .g-3 { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+}
 .row.races { flex-direction: column; align-items: flex-start; gap: 0; }
 .races .race-res { flex-direction: row; gap: 12px; }
 .race-add { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 6px 0; }

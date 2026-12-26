@@ -40,7 +40,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-26d';
+  var APP_RELEASE = '2026-12-26e';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -332,6 +332,7 @@
     // F34: "How many marathons have you finished?" — one answer per distance, asked for the race distance
     $('#prior').setAttribute('data-bind', 'profile.n' + state.race.distance);
     $('#priorLbl').textContent = t('priorQ_' + state.race.distance).replace(/\s*\?\s*$/, ''); // F44: its "?" button follows
+    $('.g-sel').value = state.race.distance;
     $all('.seg[data-bind]').forEach(function (seg) {
       var v = String(get(seg.getAttribute('data-bind')));
       $all('[data-bind="' + seg.getAttribute('data-bind') + '"] button').forEach(function (b) {
@@ -462,33 +463,16 @@
     m.querySelector('[data-ask="double"]').focus();
   }
   function closeModal() { var m = $('#modal'); if (m) m.parentNode.removeChild(m); }
+  /** F49: start date and duration, both always shown and editable. The last one typed counts (prepMode), the other is
+   *  calculated; nothing typed: next Monday. The field being typed in is never rewritten (its blur renders it again). */
   function renderPrep() {
     var sd = $('#startDate'), wk = $('#weeks'), mode = state.race.prepMode, info = prepInfo();
-    sd.disabled = mode === 'weeks';
-    wk.disabled = mode === 'start';
-    $('#startCalc').textContent = '';
-    $('#weeksCalc').textContent = '';
-    if (mode === 'start') {
-      if (document.activeElement !== sd) sd.value = state.race.startDate;
-      wk.value = info && info.weeks ? info.weeks : '';
-      if (info && info.weeks) $('#weeksCalc').textContent = t('fromStart');
-    } else if (mode === 'weeks') {
-      if (document.activeElement !== wk) wk.value = state.race.weeks;
-      sd.value = info && info.startDate ? info.startDate : '';
-      if (info && info.startDate) $('#startCalc').textContent = t('fromWeeks');
-    } else {
-      sd.value = ''; wk.value = '';
-    }
-    // Nothing typed: one line "Starts Mon 7 Dec · 13 weeks · Change" instead of the two fields.
-    var auto = !mode, el = $('#prepAuto'), d = fmtDate(defaultStart(), { weekday: 'short', day: 'numeric', month: 'short' });
-    $('#prepFields').hidden = auto && !prepOpen;
-    el.hidden = !auto;
-    if (auto) {
-      el.innerHTML = esc(!info ? t('prepAutoNoDate', { d: d }) : info.error ? t('prepAutoLate', { d: d }) : t('prepAuto', { d: d, n: info.weeks })) +
-        (prepOpen ? '' : ' <button type="button" class="link" data-action="prepChange">' + esc(t('change')) + '</button>');
-    }
+    function put(el, v) { if (document.activeElement !== el) el.value = v || ''; }
+    put(sd, mode === 'start' ? state.race.startDate : mode === 'weeks' ? info && info.startDate : defaultStart());
+    put(wk, mode === 'weeks' ? state.race.weeks : info && info.weeks);
+    $('#prepNote').textContent = !state.race.date ? t('prepNoDate') :
+      !mode && info && info.error ? t('prepAutoLate', { d: fmtDate(defaultStart(), { weekday: 'short', day: 'numeric', month: 'short' }) }) : t('prepHint');
   }
-  var prepOpen = false; // "Change": the start date and duration fields are shown
 
   /* ---------- Step 2: recent races (only those filled, "+ 10 km" to add one) and the folded blocks ---------- */
   // Before the first plan: one race, 5 km by default, with a distance switch (racePick). Once the plan is
@@ -751,16 +735,15 @@
   }
   /** F39: the line of each "Refine" block: what is filled in (step 3: the values, always set). */
   function renderRefine() {
-    var p = state.profile, r = state.race, pr = state.prefs;
+    var p = state.profile, pr = state.prefs;
     function n(list) { return list.filter(Boolean).length; }
-    var c1 = n([filled(r.name), parseFloat(r.dplus) > 0, ['0', '1', '3'].indexOf(String(p['n' + r.distance])) >= 0]);
-    var c2 = n([filled(p.age), filled(p.runsNow), filled(p.structured), filled(p.vo2), filled(p.e3) || filled(p.e12),
+    var c2 = n([['0', '1', '3'].indexOf(String(p['n' + state.race.distance])) >= 0, filled(p.age), filled(p.runsNow), filled(p.structured), filled(p.vo2), filled(p.e3) || filled(p.e12),
       filled(p.weight), filled(p.hrMax), filled(p.hrLT1), filled(p.hrLT2)]);
     var bits3 = [t('s_PPG') + ' ' + pr.ppg];
     if ($('#optionField').style.display !== 'none') bits3.push(t('option') + ' ' + pr.option);
     if (doublesAllowed() && +pr.doubles) bits3.push(t('doubles') + ' ' + pr.doubles);
     if (maxWeekly()) bits3.push('max ' + Calc.fmtMinutes(maxWeekly()));
-    var vals = { 1: c1 ? t('refineCount', { n: c1 }) : t('optional'), 2: c2 ? t('refineCount', { n: c2 }) : t('optional'), 3: bits3.join(' · ') };
+    var vals = { 2: c2 ? t('refineCount', { n: c2 }) : t('optional'), 3: bits3.join(' · ') };
     $all('[data-refine]').forEach(function (d) { d.querySelector('[data-refine-val]').textContent = vals[d.getAttribute('data-refine')]; });
   }
 
@@ -1285,7 +1268,7 @@
       fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next; fresh.noStats = state.noStats;
       Object.keys(state).forEach(function (k) { delete state[k]; });
       merge(state, fresh);
-      editing = true; editSnap = null; wizStep = 1; prepOpen = false; resetRaces(); racePick = '5k';
+      editing = true; editSnap = null; wizStep = 1; resetRaces(); racePick = '5k';
       save();
       renderAll();
       window.scrollTo(0, 0);
@@ -1300,7 +1283,7 @@
       fresh.profile = clone(state.profile); fresh.prefs = clone(state.prefs); fresh.prefs.rotation = 0;
       Object.keys(state).forEach(function (k) { delete state[k]; });
       merge(state, fresh);
-      editing = true; editSnap = null; uiOpen = {}; wizStep = 1; prepOpen = false;
+      editing = true; editSnap = null; uiOpen = {}; wizStep = 1;
       save();
       renderAll();
       window.scrollTo(0, 0);
@@ -3276,12 +3259,8 @@
       var b = e.target.closest('[data-pick-race]');
       if (b) pickRace(b.getAttribute('data-pick-race'));
     });
-    $('#prepAuto').addEventListener('click', function (e) {
-      if (!e.target.closest('[data-action="prepChange"]')) return;
-      prepOpen = true;
-      renderPrep();
-      $('#startDate').focus();
-    });
+    // F49: leaving an emptied field shows the calculated value again
+    ['#startDate', '#weeks'].forEach(function (id) { $(id).addEventListener('blur', function () { setTimeout(renderPrep, 0); }); });
     $('#wizNext').addEventListener('click', wizNext);
     $('#wizBack').addEventListener('click', function () { state.errors = []; renderErrors(); wizGo(wizStep - 1); });
     if (narrow.addEventListener) narrow.addEventListener('change', renderWizard);
