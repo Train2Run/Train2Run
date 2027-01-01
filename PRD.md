@@ -625,7 +625,7 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
     - **F42 (decided 2026-12-25):** Warm-up / Main set / Recovery / Cool-down (and notes) fold under a "See the details ▾" link ("Hide the details ▴" once open), unfolded in the card, closed by default, kept open or closed for the visit (next session included). An easy or long run with nothing more than its main line has no link;
     - "Moved (planned on …) · Put it back" and the spacing warning, always in view;
     - **the weather hour by hour on one line** ("Weather in Paris · change city", then 6 h–22 h, the session's span highlighted; tapping an hour makes it the start time). No city yet: the city field and "My location" are on this line. Beyond the forecast: "Forecast available from …";
-    - "My feedback" (Done, RPE, actual duration, note), as in the session window. A session rated in the card stays in it;
+    - feedback: no longer in the card, see F50;
     - **one row of actions: Move · Time · Outfit · Fuel.** Each opens its panel under the row (one at a time, a second tap closes it): the day list; the start time and my usual time; the outfit (Dress2Run rules) and "Open in Dress2Run"; the fuel button. Race: no Move.
   - **"Weeks" view** (was "List"; the "Month" view does not change):
     - opens on this week (open, marked "This week", brought into view); the other weeks folded;
@@ -682,11 +682,11 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - **Chart dates** under W1, W2… in the axis grey (readable), no longer light grey.
   - **Preparation line** with no race date yet: "Starts Mon 28 Dec · length set by the race date".
   - **Month view:** today's day number in a filled green pill, inside the green frame.
-  - **Weeks, ticking Done** on a run with no RPE yet opens one line under it: "How hard was it? (1–10)" with ten buttons and "later". One tap saves the RPE (and so the real load). Not for PPG.
+  - **Weeks, ticking Done** on a run with no RPE yet opens one block under it: "How hard was it? (1–10)" with the ten buttons of F50 and "Later". One tap saves the RPE (and so the real load). Not for PPG.
   - **Session window:** main set, pace, HR and notes in view; warm-up, recoveries, cool-down, duration, distance, target effort and load folded under "See the details ▾" ("Hide the details ▴"), kept open or closed for the visit. Start time, move and feedback below, unchanged.
 
 - **F48 Building screen, what changed, contact, privacy, legal notice, usage counts (decided 2026-12-26):**
-  - **Building screen, for a new plan only:** the plan is ready at once; "Building your plan" then shows four real results one after the other (tier, paces, weeks and km, chances), about 2.5 s in all. "Skip", Escape or a click outside closes it. Never on an update, a check-in, a re-test or a silent refresh, nor when the device asks for less motion. Nothing invented: every line is a figure of the plan.
+  - **Building screen, for a new plan only (content replaced by F50):** the plan is ready at once; "Building your plan" then shows real results of the plan, about 2.5 s in all. "Skip", Escape or a click outside closes it. Never on an update, a check-in, a re-test or a silent refresh, nor when the device asks for less motion. Nothing invented: every line is a figure of the plan.
   - **"What changed", after "Update my plan":** a green box above the summary, old → new, only for what differs (goal, race date, preparation, running sessions, PPG, tier, LT2 pace, km a week, week pattern), plus the chances, "unchanged" when they are. Closed with ×; gone at the next build. No box when nothing changed, nor after "Save as a new plan".
   - **Contact:** link under the form and in the ⋯ menu (group "Help"). A bug / an idea / a question, message, optional email. Sent with it: app version, language, browser. Never the plan (heart rate and injury would go to an outside service). If sending fails, the text stays. Service: Formhook.
   - **Privacy and Legal notice:** links under the form, FR and EN. Privacy names the person responsible (`publisher` in config.js), what stays in the browser, what leaves it and to whom, how long it is kept, and the rights. Contact and counts are described there only when they are on. No email address shown anywhere in the app.
@@ -702,13 +702,25 @@ Plus: a 1:30:00 half gives LT2 4′11 and 3 × 10 min at 4′26–4′34 (middle
   - Step 1 has no "Refine" block any more. "How many 10ks have you run" opens the "Refine" block of step 2; its wording and its answer follow the race distance.
   - The plan rules don't change.
 
+- **F50 One-tap feedback, animated building screen, small motions (decided 2027-01-01; replaces the feedback block of F13/F38, the RPE line of F47 and the steps of the F48 building screen):**
+  - **"How hard was it?" at the top of "Next run":** ten buttons (1–10); one tap rates the session and marks it done. The session, its target effort and the ends of the scale ("1 = very easy, 10 = maximal") are shown.
+    - Asked about: the latest running session only, never an older one, and for 7 days at most. A session of today: once its planned time has passed ("Done today's session already? How hard was it?"); before that, a link in its card, "Already done? Rate your session". Moved to today without a start time of its own: the link only. Today's session stays in the card until it is rated.
+    - "Not done": saved as an answer, the question does not come back and the plan does not change; the advice never targets that session. "Later": the question comes back at the next visit, until the next session takes its place. "Change my answer" under the reaction.
+    - An unanswered question puts the dot on the "Next run" tab. PPG is never asked about.
+  - **One reaction, where the session was rated:** the load advice (F14/F21, same rules, with "Apply to my plan") when it comes from this session, else one sentence: 2+ below the target "easier than planned", at the target or 1 below "well judged", 1 above "a little harder", after the race "well done". It praises the planned effort, never the hardest. It goes when another tab or view is opened. The advice never shows twice on the screen.
+  - **The same buttons everywhere:** next run, weeks (after ticking Done) and session window; 44 px high; two rows of five, one row of ten when there is room. Real duration, note and actual load fold under "Add a detail".
+  - **No feedback for a session still to come:** the block left the next-run card; the session window shows it from the day of the session (or if it already has an answer). Unticking Done also clears the rating.
+  - **Building screen, for a new plan only:** the real weekly loads rise one by one (lighter weeks in grey), with the tier and the km a week, then the chances count up; 2.6 s in all, then it closes by itself. "Skip", Escape or a click outside closes it. Same cases as in F48.
+  - **Small motions:** 0.3 s at most, never blocking a tap nor scrolling the page: buttons press in, a block or window opened by the runner comes in softly, the tick of the reaction pops, the chances slide to their new value. None when the device asks for less motion. No sound, mascot, streak or reproach for a missed session.
+  - The plan rules don't change.
+
 ## Data
 All data stays on the user's computer (browser storage). No account, no server of our own. What leaves the browser: see F48, "Privacy".
 - **Race:** name, date, distance, target time, D+, start date, duration in weeks, and which of the two the user typed.
 - **Profile:** weight, age, sex, years of regular running (1–5), km a week, injury (yes / no), chosen tier (empty = computed), races finished per distance (F34: empty, 0, 1 = 1–2, 3 = 3 or more), runs a week now (F35: empty, 2 = 2 or fewer, 3–7), structured plan before (F35: empty, yes, no), month of each race ('' not said, 'YYYY-MM', 'old'), VO2max, race times per distance, half-Cooper and Cooper distances, max HR, HR at thresholds 1 and 2, level (plans made before F33), longest run of the last 4 weeks (hours + minutes), 3′ + 12′ test (metres in 3′ and in 12′, F31).
 - **Preferences:** runs/week, PPG/week, PPG as second session yes/no, max weekly time, available days, double-session days (0–1, tier 5 only), option A/B for the 3rd quality day (half and marathon), language.
 - **Plan:** phases → weeks → sessions (date, type, name, content, pace range, HR zone, planned duration, planned load), rules version, build time.
-- **Feedback:** per session (key = date + type, + "pm" for an evening session): done yes/no, RPE, real duration, note; actual load as in F32.
+- **Feedback:** per session (key = date + type, + "pm" for an evening session): done yes/no, RPE, real duration, note, or "not done" (`skipped`, F50); actual load as in F32.
 - **Journal (V3):** check-in answers (by check-in week), "one more run" changes { from Monday, new runs, week setup before it }, rotation changes on a started plan { from Monday, week setup before it (runs, option, days, rotation) }, re-tests { date, test, result, D+, VDOT }, applied advice { advice source, session, change }, new 3′ + 12′ tests { date, metres in 3′, metres in 12′, index } (F31).
 - **Saved plans:** list of { id, goal, inputs, plan, feedback, journal, saved date }. The backup file (F24) holds the same content for one plan.
 - **Next run (V4):** usual start time; per session, its own time and its moved date if changed (kept in the journal, matched by date and session type); the outfit city and "Feels the cold". The device location is never saved. The weather is fetched from Open-Meteo only when an outfit block is shown, with the city's coordinates and nothing else. The session handover (F29) lives only in the link.

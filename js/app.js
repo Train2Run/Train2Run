@@ -40,7 +40,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2026-12-26e';
+  var APP_RELEASE = '2027-01-01a';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -695,6 +695,30 @@
       '<details class="prob-more"' + (probMoreOpen ? ' open' : '') + '><summary>' + esc(t('probMore')) + '</summary>' + v.more + '</details>' + v.foot);
     renderBrief(v);
     renderFollow();
+    slidePct(v.main ? v.pct : null);
+  }
+  /** F50: no motion when the device asks for less of it. */
+  function calm() { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  /** F50: counts from a to b in ms, calling show(n); always ends on b, even in a hidden tab (no animation frames there). */
+  function countTo(a, b, ms, show) {
+    var t0 = null, over = false;
+    function step(now) {
+      if (over) return;
+      if (t0 === null) t0 = now;
+      var p = Math.min(1, (now - t0) / ms);
+      show(Math.round(a + (b - a) * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) requestAnimationFrame(step); else over = true;
+    }
+    requestAnimationFrame(step);
+    setTimeout(function () { if (!over) { over = true; show(b); } }, ms + 200);
+  }
+  var lastPct = null;
+  /** F50: the chances slide to their new value (the final one is already on screen: this only replays the way to it). */
+  function slidePct(pct) {
+    var from = lastPct;
+    lastPct = pct;
+    if (from === null || pct === null || from === pct || calm()) return;
+    $all('.b-pct').forEach(function (el) { countTo(from, pct, 300, function (n) { el.textContent = t('probPct', { p: n }); }); });
   }
 
   /* ---------- F40: "Your plan at a glance", right above "Build my plan" ---------- */
@@ -907,28 +931,35 @@
   }
 
   /* ---------- F48: "Building your plan" (a new plan) and "What changed" (after "Update my plan") ---------- */
-  var BUILD_STEP_MS = 500;
-  /** The plan is already built: four real results shown one after the other, then the plan. "Skip", a click outside or
-   *  Escape closes it. Never on an update, nor when the device asks for less motion. */
+  var BUILD_BARS_MS = 1100, BUILD_COUNT_MS = 600, BUILD_MS = 2600;
+  /** The plan is already built: its weeks rise one by one (their real load, the lighter ones in grey), then the chances
+   *  count up, then the plan shows by itself (F50). "Skip", a click outside or Escape closes it. Never on an update, nor
+   *  when the device asks for less motion. */
   function showBuilding() {
-    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var plan = state.plan, pc = plan.paces, km = planKmInfo(plan), tier = cardTier(), v = probView(), ts = targetSec(), steps = [];
-    function rep(sec) { return P(pc.tempo.filter(function (x) { return x.sec === sec; })[0].mid); }
-    if (tier) steps.push([t('bsTier'), t('tierLine', { n: tier, name: t('tierName' + tier) })]);
-    steps.push([t('bsPaces'), t('bsPacesVal', { a: P(pc.easyFast), b: P(pc.easySlow), c: rep(180), d: rep(600) })]);
-    steps.push([t('bsWeeks', { n: plan.weeks.length }), km ? t('bsKmVal', { a: Math.round(km.min), b: Math.round(km.max) }) : '']);
-    if (v.main) steps.push([t('bsChance'), t('bsChanceVal', { p: t('probPct', { p: v.pct }), of: t(v.of), m: Calc.fmtTime(ts) })]);
-    var m = showModal('<h3 id="modalTitle">' + esc(t('bsTitle')) + '</h3><div class="bs-bar"><span></span></div><ul class="bs-list">' +
-      steps.map(function (x) {
-        return '<li><span class="bs-ico" aria-hidden="true">✓</span><span><b>' + esc(x[0]) + '</b><small>' + esc(x[1]) + '</small></span></li>';
-      }).join('') + '</ul><button type="button" class="link bs-skip" data-close>' + esc(t('bsSkip')) + '</button>');
+    if (calm()) return;
+    var plan = state.plan, n = plan.weeks.length, km = planKmInfo(plan), tier = cardTier(), v = probView(), ts = targetSec();
+    var max = Math.max.apply(null, plan.weeks.map(function (w) { return w.load || 0; })) || 1, light = false;
+    function row(k, val) { return '<div class="bs-row"><span>' + esc(t(k)) + '</span><b>' + val + '</b></div>'; }
+    var bars = plan.weeks.map(function (w, i) {
+      var l = w.sessions.some(function (s) { return s.assim; });
+      light = light || l;
+      return '<i class="' + (l ? 'light' : '') + '" style="height:' + Math.max(6, Math.round(w.load / max * 100)) + '%;animation-delay:' + Math.round(i * BUILD_BARS_MS / n) + 'ms"></i>';
+    }).join('');
+    var m = showModal('<h3 id="modalTitle">' + esc(t('bsTitle')) + '</h3><p class="muted small bs-sub">' + esc(t('bsWeeks', { n: n })) + '</p>' +
+      '<div class="bs-weeks" aria-hidden="true">' + bars + '</div><div class="bs-axis muted"><span>' + esc(t('bsFirst')) + '</span>' +
+      (light ? '<span>' + esc(t('bsLight')) + '</span>' : '') + '<span>' + esc(t('bsRace')) + '</span></div>' +
+      (tier ? row('briefTier', esc(t('tierLine', { n: tier, name: t('tierName' + tier) }))) : '') +
+      (km ? row('briefKm', esc(t('briefKmVal', { a: Math.round(km.min), b: Math.round(km.max) }))) : '') +
+      (v.main ? '<div class="bs-row bs-chance"><span>' + esc(t('bsGoal', { m: Calc.fmtTime(ts) })) + '</span><b><span class="bs-pct t-' + v.color + '">' + esc(t('probPct', { p: v.pct })) + '</span> ' + esc(t(v.of)) + '</b></div>' : '') +
+      '<button type="button" class="link bs-skip" data-close>' + esc(t('bsSkip')) + '</button>');
     m.classList.add('building');
     m.querySelector('.bs-skip').focus();
-    var li = m.querySelectorAll('.bs-list li'), bar = m.querySelector('.bs-bar span');
-    steps.forEach(function (x, i) {
-      setTimeout(function () { li[i].classList.add('on'); bar.style.width = Math.round((i + 1) / steps.length * 100) + '%'; }, BUILD_STEP_MS * (i + 1));
-    });
-    setTimeout(function () { if (m.parentNode) closeModal(); }, BUILD_STEP_MS * steps.length + 600);
+    var pc = m.querySelector('.bs-pct');
+    if (pc) {
+      pc.textContent = '…';
+      setTimeout(function () { countTo(0, v.pct, BUILD_COUNT_MS, function (x) { pc.textContent = t('probPct', { p: x }); }); }, BUILD_BARS_MS + 300);
+    }
+    setTimeout(function () { if (m.parentNode) closeModal(); }, BUILD_MS);
   }
   var changedFrom = null; // inputs and plan before the last update { race, profile, prefs, plan, at: build time of the new plan }
   /** What the runner looks at in a plan, for the state on screen. */
@@ -1292,9 +1323,10 @@
 
   /* ---------- dialogs ---------- */
   function showModal(inner, onClick) {
+    var again = !!$('#modal'); // refreshed while open: no entrance again
     closeModal();
     var m = document.createElement('div');
-    m.className = 'modal-back';
+    m.className = 'modal-back' + (again ? '' : ' enter');
     m.id = 'modal';
     m.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">' + inner + '</div>';
     document.body.appendChild(m);
@@ -1355,14 +1387,16 @@
     fillOutfits(); // V4: outfit blocks need the forecast
   }
 
-  /** "Next run" tab: what to do now — the check-in due, the load advice, then the next run. */
+  /** "Next run" tab: what to do now — how the last session went (F50), the check-in due, the load advice, then the next run. */
   function nextTabHtml(plan) {
-    var h = checkHtml(plan, true) + adviceHtml(plan) + nextRunHtml(plan);
+    var a = Track.advice(plan, state.feedback);
+    var h = askHtml(plan) + checkHtml(plan, true) + (a && Track.sid(a.from) === fbSaid ? '' : adviceHtml(plan)) + nextRunHtml(plan); // the advice shows once
     if (!upcoming(plan).length) h += '<div class="box ok">' + esc(t(plan.raceDate < todayIso() ? 'nextAfterRace' : 'nextNone')) + '</div>';
     return h;
   }
-  /** Something waits for the runner on "Next run" (a check-in to answer, advice not applied): dot on the tab. */
+  /** Something waits for the runner on "Next run" (a session to rate, a check-in to answer, advice not applied): dot on the tab. */
   function nextWaiting(plan) {
+    if (!fbSaid && askedSession(plan)) return true;
     var c = Track.dueCheck(plan, todayIso());
     if (c && !(state.journal.checks[c.id] || {}).closed) return true;
     var a = Track.advice(plan, state.feedback);
@@ -1437,7 +1471,8 @@
   function longDay(ds) { return fmtDate(ds, { weekday: 'long', day: 'numeric', month: 'long' }); }
 
   /* ---------- F14: advice ---------- */
-  function adviceHtml(plan) {
+  /** short: right under the rating (F50), without the title nor the name of the session just rated. */
+  function adviceHtml(plan, short) {
     var a = Track.advice(plan, state.feedback);
     if (!a) return '';
     var fromId = Track.sid(a.from);
@@ -1456,7 +1491,8 @@
     else if (a.tip === 'monday') tip = t('adv_monday', { d: fmtShort(s.date) });
     else tip = t('adv_rest');
     var act = adviceAction(a);
-    return '<div class="box advice"><strong>' + esc(t('advTitle')) + '</strong><p>' + esc(why) + '</p><p><b>→ ' + esc(tip) + '</b></p>' +
+    return '<div class="box advice">' + (short ? '<p>' + esc(a.reason === 'much' ? t('re_muchAdv') : why) + '</p>' : '<strong>' + esc(t('advTitle')) + '</strong><p>' + esc(why) + '</p>') +
+      '<p><b>→ ' + esc(tip) + '</b></p>' +
       (act ? '<div class="adv-act"><button type="button" class="btn-primary small" data-action="adjust">' + esc(t('adjApply')) + '</button>' +
         '<span class="muted small">' + esc(t('adjHint')) + '</span></div>' : '') + '</div>';
   }
@@ -1469,7 +1505,7 @@
     var e = s;
     if (!e) { // extra rest day: the next easy run not done yet
       var all = Track.sessions(state.plan);
-      e = all.slice(all.indexOf(a.from) + 1).filter(function (x) { return x.type === 'E' && !Track.isDone(state.feedback, x); })[0];
+      e = all.slice(all.indexOf(a.from) + 1).filter(function (x) { return x.type === 'E' && !Track.isDone(state.feedback, x) && !Track.isSkipped(state.feedback, x); })[0];
     }
     return e ? { from: from, sid: Track.sid(e), tip: 'drop', info: { d: e.date } } : null;
   }
@@ -1583,19 +1619,71 @@
     rebuild();
   }
 
-  /* ---------- F13: feedback ---------- */
+  /* ---------- F13: feedback; F50: one tap, the same buttons everywhere ---------- */
+  var fbSaid = '';   // the session just answered: the reaction shows where it was rated (until another tab is opened)
+  var askNow = '';   // question asked for by the runner: today's session before its planned end, or an answer to change
+  var askLater = ''; // "Later": this session is not asked about again during the visit
+  /** Ten buttons, 1 to 10; the current rating pressed. */
+  function rpeHtml(cur) {
+    var h = '';
+    for (var i = 1; i <= 10; i++) {
+      var on = String(cur) === String(i);
+      h += '<button type="button" data-rpe="' + i + '" class="' + (on ? 'on' : '') + '" aria-pressed="' + on + '" aria-label="' + esc(t('askAria', { n: i })) + '">' + i + '</button>';
+    }
+    return '<div class="rpe-wrap"><div class="rpe">' + h + '</div></div>';
+  }
+  /** Real duration, note and actual load, folded. */
+  function fbMoreHtml(s, f) {
+    var a = Track.actualLoad(state.feedback, s), id = Track.sid(s);
+    return '<details class="fb-more"' + keepOpen('fb|' + id, false) + '><summary>' + esc(t('askMore')) + '</summary>' +
+      (s.type === 'PPG' || f.skipped ? '' : '<label class="fb-f"><span>' + esc(t('fbDur')) + '</span><input type="number" min="0" class="w-s" data-fb="dur" value="' + esc(f.dur || '') +
+      '" placeholder="' + Math.round(Plan.totalMin(s)) + '"></label>') +
+      '<input type="text" class="fb-note" data-fb="note" value="' + esc(f.note || '') + '" placeholder="' + esc(t('fbNote')) + '" aria-label="' + esc(t('fbNote')) + '">' +
+      '<div class="fb-load">' + (a !== null ? esc(t('fbLoad', { n: num(a) })) : '') + '</div></details>';
+  }
+  /** Session window. Nothing for a session still to come, unless it already has an answer. */
   function feedbackHtml(s) {
-    var id = Track.sid(s), f = state.feedback[id] || {}, a = Track.actualLoad(state.feedback, s);
-    var opts = '<option value="">–</option>';
-    for (var i = 1; i <= 10; i++) opts += '<option value="' + i + '"' + (String(f.rpe) === String(i) ? ' selected' : '') + '>' + i + '</option>';
-    return '<div class="fb" data-sid="' + esc(id) + '"><div class="fb-title">' + esc(t('fbTitle')) + '</div><div class="fb-row">' +
-      '<label class="chk"><input type="checkbox" data-fb="done"' + (f.done ? ' checked' : '') + '> ' + esc(t('fbDone')) + '</label>' +
-      '<label class="fb-f"><span>' + esc(t('fbRpe')) + '</span><select data-fb="rpe">' + opts + '</select></label>' +
-      '<span class="muted small">' + esc(t('fbPlanned', { e: s.effort })) + '</span>' +
-      '<label class="fb-f"><span>' + esc(t('fbDur')) + '</span><input type="number" min="0" class="w-s" data-fb="dur" value="' + esc(f.dur || '') +
-      '" placeholder="' + Math.round(Plan.totalMin(s)) + '"></label></div>' +
-      '<input type="text" class="fb-note" data-fb="note" value="' + esc(f.note || '') + '" placeholder="' + esc(t('fbNote')) + '">' +
-      '<div class="fb-load">' + esc(s.type === 'PPG' ? t('ppgNoLoad') : a !== null ? t('fbLoad', { n: num(a) }) : t('fbNoLoad')) + '</div></div>';
+    var id = Track.sid(s), f = state.feedback[id];
+    if (!f && s.date > todayIso()) return '';
+    f = f || {};
+    var ppg = s.type === 'PPG';
+    return '<div class="fb" data-sid="' + esc(id) + '"><div class="fb-head"><span class="fb-title">' + esc(t('fbTitle')) + '</span>' +
+      '<label class="chk"><input type="checkbox" data-fb="done"' + (f.done ? ' checked' : '') + '> ' + esc(t('fbDone')) + '</label></div>' +
+      (ppg ? '' : '<p class="muted small">' + esc(t('fbEffort', { e: s.effort })) + '<br>' + esc(t('askScale')) + '</p>' + rpeHtml(f.rpe) +
+        '<button type="button" class="link small" data-skip aria-pressed="' + !!f.skipped + '">' + (f.skipped ? '✓ ' : '') + esc(t('askSkip')) + '</button>') +
+      (fbSaid === id ? reactHtml(s, true) : '') + fbMoreHtml(s, f) + '</div>';
+  }
+  /** One reaction to the answer: the load advice when it comes from this session, else one short sentence. */
+  function reactHtml(s, inWindow) {
+    var id = Track.sid(s), f = state.feedback[id] || {}, a = Track.advice(state.plan, state.feedback), fromMe = f.rpe && a && Track.sid(a.from) === id;
+    return '<div class="react" tabindex="-1"><p class="react-h">' + (f.skipped ? '' : '<span class="react-ok" aria-hidden="true">✓</span>') +
+      '<b>' + esc(f.skipped ? t('askSkipped') : t('askRated', { r: f.rpe })) + '</b></p>' +
+      (fromMe ? adviceHtml(state.plan, true) : '<p>' + esc(t('re_' + (f.skipped ? 'skip' : Track.reaction(s, f.rpe)))) + '</p>') + '</div>' +
+      (inWindow ? '' : '<div class="react-foot">' + (f.skipped ? '' : fbMoreHtml(s, f)) + '<button type="button" class="link small" data-ask-edit>' + esc(t('askEdit')) + '</button></div>');
+  }
+  /** A session of today is over once its planned time has passed (evening session: 6 pm unless it has its own time). One
+   *  moved to today without a start time of its own is not: the usual time says nothing about it. */
+  function sessOver(s) {
+    if (s.home && !state.journal.times[Track.sid(s)]) return false;
+    var hm = (state.journal.times[Track.sid(s)] || (s.pm ? '18:00' : state.next.time)).split(':'), d = new Date();
+    return +hm[0] * 60 + (+hm[1] || 0) + Plan.totalMin(s) <= d.getHours() * 60 + d.getMinutes();
+  }
+  /** The session the "Next run" tab asks about, or whose reaction it shows; null when there is none. */
+  function askedSession(plan) {
+    var s = (fbSaid || askNow) && Track.find(plan, fbSaid || askNow);
+    if (s) return isRun(s) ? s : null;
+    s = Track.toAsk(plan, state.feedback, todayIso(), sessOver);
+    return s && Track.sid(s) !== askLater ? s : null;
+  }
+  function askHtml(plan) {
+    var s = askedSession(plan);
+    if (!s) return '';
+    var id = Track.sid(s), today = todayIso(), f = state.feedback[id] || {};
+    if (fbSaid === id) return '<section class="box ask" data-sid="' + esc(id) + '">' + reactHtml(s, false) + '</section>';
+    var q = s.type === 'RACE' ? t('askRace') : s.date === today ? t('askToday') : s.date === addDaysIso(today, -1) ? t('askYest') : t('askDay', { d: dayText(s.date) });
+    return '<section class="box ask" data-sid="' + esc(id) + '"><h3>' + esc(q) + '</h3><p class="muted small">' + esc(t('askMeta', { s: sessName(s), e: s.effort })) + '<br>' + esc(t('askScale')) + '</p>' +
+      rpeHtml(f.rpe) + '<div class="ask-foot"><button type="button" class="link small" data-skip>' + esc(t('askSkip')) + '</button>' +
+      '<button type="button" class="link small" data-ask-later>' + esc(t('askLater')) + '</button></div></section>';
   }
   /** Feedback and check-in answers of an opened plan are saved with it. */
   function syncEntry() {
@@ -1609,16 +1697,73 @@
   }
   function setFeedback(id, field, el) {
     var f = state.feedback[id] || {};
-    if (field === 'done') f.done = el.checked;
-    else if (field === 'rpe') { f.rpe = el.value; if (el.value) f.done = true; }
+    if (field === 'done') { f.done = el.checked; if (f.done) delete f.skipped; else delete f.rpe; } // unticked: its rating goes too
+    else if (field === 'rpe') { f.rpe = el.value; f.done = true; delete f.skipped; }
+    else if (field === 'skipped') { if (el.value) { f = { skipped: true, note: f.note || '' }; } else delete f.skipped; } // F50: "Not done"
     else f[field] = el.value;
-    if ((field === 'done' && f.done) || (field === 'rpe' && f.rpe)) countUse('seance-notee');
-    if (!f.done && !f.rpe && !f.dur && !f.note) delete state.feedback[id]; else state.feedback[id] = f;
+    if ((field === 'done' && f.done) || field === 'rpe') countUse('seance-notee');
+    if (!f.done && !f.rpe && !f.dur && !f.note && !f.skipped) delete state.feedback[id]; else state.feedback[id] = f;
     syncEntry();
     save();
+    if (field === 'dur' || field === 'note') { // typed details: nothing else moves, the next field keeps the focus
+      var s = Track.find(state.plan, id), a = s && Track.actualLoad(state.feedback, s);
+      $all('[data-sid="' + id + '"] .fb-load').forEach(function (x) { x.textContent = typeof a === 'number' ? t('fbLoad', { n: num(a) }) : ''; });
+      return;
+    }
+    fbSaid = field === 'rpe' || f.skipped ? id : '';
+    if (fbSaid) { wkAsk = null; askNow = ''; }
     renderResult();
+    var inWin = refreshWindow(id);
+    if (!fbSaid) return;
+    // The answer's reaction: read out by screen readers (focus), its tick pops once
+    var r = (inWin ? $('#modal') : $('#result')).querySelector('.react');
+    if (r) { r.classList.add('fresh'); r.focus({ preventScroll: true }); }
+  }
+  /** The open session window, drawn again at the same scroll position. */
+  function refreshWindow(id) {
     var m = $('#modal');
-    if (m && m.getAttribute('data-sid') === id) openSession(id);
+    if (!m || m.getAttribute('data-sid') !== id) return false;
+    var y = m.querySelector('.modal').scrollTop;
+    openSession(id);
+    m = $('#modal');
+    if (m) m.querySelector('.modal').scrollTop = y;
+    return !!m;
+  }
+  /** F50: taps on the rating buttons, "Not done", "Later", "Change my answer" and "Already done?". */
+  function bindFeedback() {
+    document.addEventListener('click', function (e) {
+      if (!state.plan || !e.target.closest) return;
+      var el = e.target.closest('[data-rpe],[data-skip],[data-ask-later],[data-ask-edit],[data-ask-now]'), box = el && el.closest('[data-sid]');
+      if (box) {
+        var id = box.getAttribute('data-sid'), f = state.feedback[id] || {};
+        if (el.hasAttribute('data-rpe')) setFeedback(id, 'rpe', { value: el.getAttribute('data-rpe') });
+        else if (el.hasAttribute('data-skip')) setFeedback(id, 'skipped', { value: box.classList.contains('fb') && f.skipped ? '' : '1' });
+        else {
+          if (el.hasAttribute('data-ask-later')) { askNow = ''; wkAsk = null; askLater = id; }
+          else { if (box.classList.contains('wk-rpe')) wkAsk = id; else askNow = id; askLater = ''; }
+          fbSaid = '';
+          renderResult();
+          var b = $('#result [data-sid="' + id + '"] [data-rpe]');
+          if (b) { b.focus({ preventScroll: true }); if (el.hasAttribute('data-ask-now')) b.closest('.box').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' }); }
+        }
+        return;
+      }
+      // The advice shown in the session window ("Next run" handles its own)
+      var adv = e.target.closest('#modal [data-action="adjust"],#modal [data-undo-adjust]');
+      if (adv) {
+        var sid = $('#modal').getAttribute('data-sid');
+        if (adv.hasAttribute('data-undo-adjust')) undoAdjust(adv.getAttribute('data-undo-adjust')); else applyAdvice();
+        refreshWindow(sid);
+      }
+    });
+    // F50: a block the runner opens comes in softly (not when a redraw puts it back open)
+    document.addEventListener('click', function (e) {
+      var d = e.target.closest && e.target.closest('summary');
+      d = d && d.parentNode;
+      if (!d || d.tagName !== 'DETAILS' || d.open) return;
+      d.classList.add('soft');
+      setTimeout(function () { d.classList.remove('soft'); }, 400);
+    });
   }
   function openSession(id) {
     var s = Track.find(state.plan, id);
@@ -1732,21 +1877,19 @@
   /* F25: upcoming running sessions not done yet, from today */
   function upcoming(plan) {
     var today = todayIso();
-    return Track.sessions(plan).filter(function (s) { return isRun(s) && s.date >= today && !Track.isDone(state.feedback, s); })
+    return Track.sessions(plan).filter(function (s) { return isRun(s) && s.date >= today && !Track.isDone(state.feedback, s) && !Track.isSkipped(state.feedback, s); })
       .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : sessTime(a) < sessTime(b) ? -1 : sessTime(a) > sessTime(b) ? 1 : 0; });
   }
   function inForecast(s) { var today = todayIso(); return s.date >= today && s.date <= addDaysIso(today, Outfit.FORECAST_DAYS - 1); }
-  /** F38: the next-run card. What to run first (the session in full, the weather hour by hour, my feedback), then one
-   *  row of actions (move, start time, outfit, fuel), each opening its panel under the row. */
+  /** F38: the next-run card. What to run first (the session in full, the weather hour by hour), then one row of actions
+   *  (move, start time, outfit, fuel), each opening its panel under the row. F50: no feedback here, a session to come
+   *  has none; the question is above the card (askHtml), with a link to it on the day of the session. */
   var nrPanel = ''; // the open panel: 'move' | 'time' | 'outfit' | 'fuel' (this visit only)
   var nrDetail = false;
   var wkAsk = null; // F47: the session just ticked Done in the weeks, asking for its RPE // F42: the session's steps unfolded in the card (this visit only)
   var NR_STEPS = ['f_warmup', 'f_main', 'f_rec', 'f_cd', 'f_note'];
   function nextRunHtml(plan) {
-    var list = upcoming(plan);
-    // A session just rated in the card stays in it (rating marks it done, which takes it out of the upcoming ones)
-    var f = nrFocus && Track.find(plan, nrFocus);
-    if (f && isRun(f) && list.indexOf(f) < 0 && f.date >= todayIso()) list.unshift(f);
+    var asked = askedSession(plan), list = upcoming(plan); // today's session stays here until it is rated: it may not be run yet
     if (!list.length) return '';
     var week = list.filter(function (x) { return inForecast(x) || Track.sid(x) === nrFocus; });
     if (!week.length) week = [list[0]];
@@ -1775,7 +1918,8 @@
     var warn = spacingWarn(s);
     if (s.home) h += '<p class="small nr-moved">' + esc(t('nrMoved', { d: dayText(s.home) })) + ' <button type="button" class="link small" data-nr-unmove="' + id + '">' + esc(t('nrUnmove')) + '</button></p>';
     if (warn) h += '<div class="box warn small">' + esc(warn) + '</div>';
-    h += '<div class="nr-wxl" data-wxline="' + id + '">' + wxLineHtml(s) + '</div>' + feedbackHtml(s);
+    h += '<div class="nr-wxl" data-wxline="' + id + '">' + wxLineHtml(s) + '</div>' +
+      (s.date === todayIso() && s !== asked ? '<p class="nr-asknow" data-sid="' + id + '"><button type="button" class="link small" data-ask-now>' + esc(t('askNow')) + '</button></p>' : '');
     // Actions and their panels
     var days = s.type === 'RACE' ? null : moveTargets(s), strong = fuelStrong(s);
     var acts = [['move', 'calendar', 'nrActMove'], ['time', 'clock', 'nrActTime'], ['outfit', 'longSleeve', 'nrActOutfit'], ['fuel', 'bolt', 'nrActFuel']]
@@ -2137,7 +2281,7 @@
       b.classList.toggle('on', on);
       b.setAttribute('aria-expanded', on);
     });
-    $all('.nr-card [data-nr-p]').forEach(function (p) { p.hidden = p.getAttribute('data-nr-p') !== nrPanel; });
+    $all('.nr-card [data-nr-p]').forEach(function (p) { p.hidden = p.getAttribute('data-nr-p') !== nrPanel; p.classList.add('soft-in'); });
     if (nrPanel === 'outfit') loadWeather();
   }
   /** V4 actions, in the plan and in a session window. */
@@ -2148,7 +2292,7 @@
       if (el.hasAttribute('data-nr-more')) { // F42: no re-render
         nrDetail = !nrDetail;
         var dl = document.getElementById('nrSteps');
-        if (dl) dl.hidden = !nrDetail;
+        if (dl) { dl.hidden = !nrDetail; dl.classList.add('soft-in'); }
         el.setAttribute('aria-expanded', nrDetail);
         el.textContent = t(nrDetail ? 'nrLess' : 'nrMore');
       } else if (el.hasAttribute('data-nr-panel')) toggleNrPanel(el.getAttribute('data-nr-panel'));
@@ -2762,6 +2906,7 @@
         h += '<div class="sess' + (done ? ' is-done' : '') + dayCls + '" data-sid="' + id + '">' +
           '<button type="button" class="sess-open" data-open="' + id + '"><span class="day">' + day + '</span><span class="tag tag-' + calType(s) + '">' +
           esc(t('n_' + s.type)) + '</span><span class="what">' + esc(shortText(s)) +
+          (Track.isSkipped(state.feedback, s) ? ' <span class="adapted skip">' + esc(t('wkSkip')) + '</span>' : '') +
           (s.adapted ? ' <span class="adapted" title="' + esc(t('adaptedNote')) + '">↓ ' + esc(t('adaptedShort')) + '</span>' : '') +
           (s.adjusted ? ' <span class="adapted adj" title="' + esc(t('adjustedNote')) + '">✎ ' + esc(t('adjustedShort')) + '</span>' : '') +
           (s.assim ? ' <span class="adapted assim" title="' + esc(t('assimNote')) + '">' + esc(t('assimBadge')) + '</span>' : '') +
@@ -2769,11 +2914,9 @@
           '<label class="sess-done" title="' + esc(t('wkDone', { s: sessName(s) })) + '"><input type="checkbox" data-wk-done="' + id + '"' + (done ? ' checked' : '') +
           ' aria-label="' + esc(t('wkDone', { s: sessName(s) + ', ' + dayText(s.date) })) + '"></label></div>';
         if (wkAsk === Track.sid(s)) { // F47: how hard was it? One tap fills the RPE (the real load)
-          var b = '';
-          for (var r = 1; r <= 10; r++) b += '<button type="button" data-wk-rpe="' + r + '">' + r + '</button>';
-          h += '<div class="wk-rpe" data-sid="' + id + '"><span>' + esc(t('wkRpeAsk')) + '</span><span class="wk-rpe-b">' + b + '</span>' +
-            '<button type="button" class="link small" data-wk-rpe-skip>' + esc(t('wkRpeLater')) + '</button></div>';
-        }
+          h += '<div class="wk-rpe" data-sid="' + id + '"><p>' + esc(t('wkRpeAsk')) + '</p>' + rpeHtml((state.feedback[wkAsk] || {}).rpe) +
+            '<button type="button" class="link small" data-ask-later>' + esc(t('askLater')) + '</button></div>';
+        } else if (fbSaid === Track.sid(s)) h += '<div class="wk-rpe" data-sid="' + id + '">' + reactHtml(s, false) + '</div>'; // F50
       });
     }
     return h + '</details>';
@@ -3268,6 +3411,7 @@
     $('#result').addEventListener('click', function (e) {
       var tab = e.target.closest('[data-tab]');
       var weeks = function () { if (state.tab === 'plan' && state.planView === 'list') scrollToCurWeek(); }; // F38: the view opens on this week
+      if (tab || e.target.closest('[data-view]')) { fbSaid = ''; askNow = ''; } // F50: the reaction goes with the view it was given in
       if (tab) { state.tab = tab.getAttribute('data-tab'); save(); renderResult(); weeks(); return; }
       var view = e.target.closest('[data-view]');
       if (view) { state.planView = view.getAttribute('data-view'); save(); renderResult(); weeks(); return; }
@@ -3315,13 +3459,6 @@
         if (i >= 0 && i < ms.length) { state.calMonth = ms[i]; save(); renderResult(); }
         return;
       }
-      var rq = e.target.closest('[data-wk-rpe],[data-wk-rpe-skip]'), rbox = rq && rq.closest('.wk-rpe');
-      if (rbox) { // F47
-        var rid = rbox.getAttribute('data-sid');
-        wkAsk = null;
-        if (rq.hasAttribute('data-wk-rpe')) setFeedback(rid, 'rpe', { value: rq.getAttribute('data-wk-rpe') }); else renderResult();
-        return;
-      }
       var op = e.target.closest('[data-open]');
       if (op) openSession(op.getAttribute('data-open'));
     });
@@ -3335,11 +3472,9 @@
         return;
       }
       var el = e.target.closest('[data-fb]'), box = el && el.closest('[data-sid]');
-      if (box && box.classList.contains('fb')) {
-        if (box.closest('.nr-card')) nrFocus = box.getAttribute('data-sid'); // F38: rated in the card, it stays in the card
-        setFeedback(box.getAttribute('data-sid'), el.getAttribute('data-fb'), el);
-      }
+      if (box) setFeedback(box.getAttribute('data-sid'), el.getAttribute('data-fb'), el);
     });
+    bindFeedback();
     $('#clearBtn').addEventListener('click', clearAll);
     bindNextRun();
     var rs, lastW = $('#result').clientWidth;
@@ -3381,7 +3516,7 @@
     editSnap = { race: clone(e.race), profile: clone(e.profile), prefs: clone(e.prefs) };
   })();
   // Coming back to the app: "Next run" first (the plan just built opened on "Plan"); nothing left to run → "Plan".
-  if (state.plan) state.tab =upcoming(state.plan).length ? 'next' : 'plan';
+  if (state.plan) state.tab = upcoming(state.plan).length || askedSession(state.plan) ? 'next' : 'plan';
   if (state.plan && !editing) save(); // a plan from before auto-save goes into "My plans" now
   renderAll();
   countUse('/'); // F48: one visit

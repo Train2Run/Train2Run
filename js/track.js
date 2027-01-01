@@ -19,6 +19,25 @@ var Track = (function () {
 
   function entry(fb, s) { return (fb && fb[sid(s)]) || null; }
   function isDone(fb, s) { var f = entry(fb, s); return !!(f && f.done); }
+  /** F50: the runner said the session was not done. */
+  function isSkipped(fb, s) { var f = entry(fb, s); return !!(f && f.skipped && !f.done); }
+  /** F50: the session to ask about ("how hard was it?"), or null: the latest run already over, if it has no answer yet.
+   *  Never an older one (no backlog), nor after ASK_DAYS days. isOver(s): a session of today is over. */
+  var ASK_DAYS = 7;
+  function toAsk(plan, fb, today, isOver) {
+    var last = null;
+    sessions(plan).forEach(function (s) {
+      if (!Plan.isRun(s.type) || s.date > today || (s.date === today && !isOver(s))) return;
+      if (!last || s.date >= last.date) last = s; // moved sessions: by date, not by place in the list
+    });
+    if (!last || isDone(fb, last) || isSkipped(fb, last)) return null;
+    return last.date >= Plan.iso(Plan.addDays(Plan.toDate(today), -ASK_DAYS)) ? last : null;
+  }
+  /** F50: what to answer when there is no advice: 'race', 'easier' (2+ below the target), 'ok', 'harder' (1 above), 'much'. */
+  function reaction(s, rpe) {
+    var d = parseInt(rpe, 10) - s.effort;
+    return s.type === 'RACE' ? 'race' : d <= -2 ? 'easier' : d <= 0 ? 'ok' : d === 1 ? 'harder' : 'much';
+  }
   /** Real duration in minutes: typed value, else the planned one (with the walk of an absorption week, the warm-up of a race). */
   function realDur(fb, s) { var f = entry(fb, s), d = f && parseFloat(f.dur); return d > 0 ? d : Plan.totalMin(s); }
   /** F32: each RPE point above (below) the expected effort makes the session 25 % heavier (lighter). */
@@ -63,7 +82,7 @@ var Track = (function () {
       if (r > last.effort && parseInt(entry(fb, prev).rpe, 10) > prev.effort) reason = 'twice';
     }
     if (!reason) return null;
-    var after = all.slice(all.indexOf(last) + 1).filter(function (s) { return !isDone(fb, s); });
+    var after = all.slice(all.indexOf(last) + 1).filter(function (s) { return !isDone(fb, s) && !isSkipped(fb, s); });
     var next = after.filter(function (s) { return HARD[s.type]; })[0];
     if (next) return { reason: reason, from: last, tip: next.type, session: next };
     var monday = after.filter(function (s) { return s.type === 'E' && s.wd === 0; })[0];
@@ -135,7 +154,7 @@ var Track = (function () {
     return lines.map(fold).join('\r\n') + '\r\n';
   }
 
-  return { sid: sid, sessions: sessions, find: find, entry: entry, isDone: isDone, realDur: realDur,
+  return { sid: sid, sessions: sessions, find: find, entry: entry, isDone: isDone, isSkipped: isSkipped, toAsk: toAsk, reaction: reaction, realDur: realDur,
     actualLoad: actualLoad, RPE_STEP: RPE_STEP, series: series, advice: advice, ics: ics, icsText: icsText, fold: fold, HARD: HARD,
     checkIns: checkIns, dueCheck: dueCheck, checkResult: checkResult, levelUpFrom: levelUpFrom, CHECK_QUESTIONS: CHECK_QUESTIONS };
 })();

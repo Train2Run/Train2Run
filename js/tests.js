@@ -842,6 +842,25 @@
   ok(aEnd && (aEnd.tip === 'rest' || aEnd.tip === 'monday'), 'No hard session left → rest-day (or Monday easy run) tip', aEnd && aEnd.tip);
   void easyBefore;
 
+  // F50: how was it?
+  var runsF = allF.filter(function (s) { return Plan.isRun(s.type); }), r1 = runsF[0], r2 = runsF[1], r3 = runsF[2];
+  function yes() { return true; }
+  function no() { return false; }
+  function oneFb(s, v) { var f = {}; f[Track.sid(s)] = v; return f; }
+  ok(Track.toAsk(pF, {}, r1.date, no) === null && Track.toAsk(pF, {}, r1.date, yes) === r1,
+    'F50: a session is asked about only once it is over, never while it is still to come', r1.date);
+  ok(Track.toAsk(pF, {}, r3.date, yes) === r3 && Track.toAsk(pF, oneFb(r3, { done: true, rpe: '5' }), r3.date, yes) === null,
+    'F50: only the latest session is asked about; once it is answered, no older one comes back');
+  ok(Track.toAsk(pF, oneFb(r2, { skipped: true }), r2.date, yes) === null && !Track.isDone(oneFb(r2, { skipped: true }), r2) &&
+    Track.actualLoad(oneFb(r2, { skipped: true }), r2) === null, 'F50: "Not done" is an answer: no question again, not done, no load');
+  var lastRun = runsF[runsF.length - 1];
+  ok(Track.toAsk(pF, {}, Plan.iso(Plan.addDays(Plan.toDate(lastRun.date), 8)), yes) === null, 'F50: no question more than 7 days after the session');
+  var skipNext = rate([[firstT, firstT.effort + 2]]); skipNext[Track.sid(nextHard)] = { skipped: true };
+  var aSkip = Track.advice(pF, skipNext);
+  ok(aSkip && aSkip.session !== nextHard, 'F50: the advice never targets a session marked as not done');
+  ok([[6, 4, 'easier'], [6, 5, 'ok'], [6, 6, 'ok'], [6, 7, 'harder'], [6, 8, 'much']].every(function (x) { return Track.reaction({ type: 'T', effort: x[0] }, x[1]) === x[2]; }) &&
+    Track.reaction({ type: 'RACE', effort: 10 }, 10) === 'race', 'F50: one reaction per answer, praising the planned effort, not the hardest');
+
   // F12 .ics
   var evs = allF.map(function (s) { return { uid: Track.sid(s).replace(/\|/g, '-') + '@train2run', date: s.date, title: 'Tempo 3 × 6′, test; ok', description: 'Échauffement : 10′ footing\nAllure : 4\'31 /km — une très longue description pour vérifier le pliage des lignes à 75 octets, avec des accents éèà' }; });
   var icsTxt = Track.ics(evs, 'Train2Run · test', new Date(Date.UTC(2026, 11, 5, 8, 0, 0)));
