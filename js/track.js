@@ -46,6 +46,7 @@ var Track = (function () {
    *  not rated. A session done as planned and rated at its target effort keeps its planned load. PPG: 0 (not running load). */
   function actualLoad(fb, s) {
     var f = entry(fb, s), r = f && parseInt(f.rpe, 10);
+    if (f && f.done && s.type === 'RACE' && !(r >= 1 && r <= 10)) return s.load || 0; // F52: a race is asked its time, not its effort
     if (!f || !f.done || !(r >= 1 && r <= 10)) return null;
     var planned = Plan.totalMin(s);
     if (!s.load || !planned) return 0;
@@ -156,6 +157,34 @@ var Track = (function () {
     return o;
   }
 
+  /* ---------- F52: after the race ---------- */
+  /** What the time says: 'hit' (target reached), 'near' (not reached, faster than at the start of the plan — or, when the
+   *  target was not faster than the start, within 3 % of it), 'done'.
+   *  gap: seconds over the target (< 0: under it); gain: seconds won since the start of the plan. */
+  function raceResult(sec, target, start) {
+    var gap = Math.round(sec - target), gain = start ? Math.round(start - sec) : 0;
+    var close = start && start <= target && gap <= 0.03 * target;
+    return { say: gap <= 0 ? 'hit' : gain > 0 || close ? 'near' : 'done', gap: gap, gain: gain };
+  }
+  /** Easy weeks before a new plan can start, by race distance. */
+  var REST_WEEKS = { '5k': 1, '10k': 1, half: 2, marathon: 3 };
+  /** Km a week and longest run over the last 4 weeks before the taper, from the runs done; runs without an answer count
+   *  like the others. null when more than half of the km have no answer. */
+  function recentVolume(plan, fb) {
+    var ws = plan.weeks.filter(function (w) { return w.phase === 'general' || w.phase === 'specific'; }).slice(-4);
+    var all = 0, ans = 0, done = 0, long = 0;
+    ws.forEach(function (w) {
+      weekRuns(w).forEach(function (s) {
+        var km = s.km || 0;
+        all += km;
+        if (answered(fb, s)) ans += km;
+        if (isDone(fb, s)) { done += km; long = Math.max(long, Plan.runMin(s)); }
+      });
+    });
+    if (!all || ans < all / 2) return null;
+    return { km: Math.round(all / ws.length * done / ans), longMin: Math.round(long) };
+  }
+
   /* ---------- F12: .ics (RFC 5545) ---------- */
   function icsText(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
   function bytes(c) {
@@ -192,5 +221,5 @@ var Track = (function () {
 
   return { sid: sid, sessions: sessions, find: find, entry: entry, isDone: isDone, isSkipped: isSkipped, toAsk: toAsk, reaction: reaction, realDur: realDur,
     actualLoad: actualLoad, RPE_STEP: RPE_STEP, series: series, advice: advice, ics: ics, icsText: icsText, fold: fold, HARD: HARD,
-    weekOver: weekOver, weekFull: weekFull, recap: recap, checkIns: checkIns, dueCheck: dueCheck, checkResult: checkResult, levelUpFrom: levelUpFrom, CHECK_QUESTIONS: CHECK_QUESTIONS };
+    weekOver: weekOver, weekFull: weekFull, recap: recap, raceResult: raceResult, REST_WEEKS: REST_WEEKS, recentVolume: recentVolume, checkIns: checkIns, dueCheck: dueCheck, checkResult: checkResult, levelUpFrom: levelUpFrom, CHECK_QUESTIONS: CHECK_QUESTIONS };
 })();

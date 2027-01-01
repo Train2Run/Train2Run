@@ -30,7 +30,8 @@
     // V3: what happened during the plan. Answers to the level-up checks (F20, by check id), "one more run"
     // changes with the week setup used before them, re-tests (F23) and accepted advice (F21).
     // etests: new 3′ + 12′ tests during the plan (F31).
-    journal: { checks: {}, levelUps: [], retests: [], adjust: [], rotChanges: [], moves: {}, times: {}, etests: [], recap: '' },
+    journal: { checks: {}, levelUps: [], retests: [], adjust: [], rotChanges: [], moves: {}, times: {}, etests: [], recap: '', result: null },
+    carry: null, // F52: what the next plan's form was filled with, from the plan just finished (until it is built)
     // V4 (next run): usual start time, outfit city (never the device location) and "I feel the cold".
     // Per session, the journal keeps its own time (times, by Track.sid) and its moved day (moves, by Track.sid).
     // here: "my location" was the last choice (a flag only), so the card locates again when the browser allows it.
@@ -40,7 +41,7 @@
   var FILE_APP = 'Train2Run', FILE_VERSION = 1; // F24 backup file
   // F37: release of the code files. Change it with every upload, here AND in the ?v= of index.html / tests.html (same
   // value), so browsers (Safari above all) load the new files instead of old ones from their cache.
-  var APP_RELEASE = '2027-01-01b';
+  var APP_RELEASE = '2027-01-01c';
 
   /* ---------- helpers ---------- */
   function $(sel) { return document.querySelector(sel); }
@@ -96,6 +97,7 @@
     ['levelUps', 'retests', 'adjust', 'rotChanges', 'etests'].forEach(function (k) { if (!Array.isArray(d[k])) d[k] = []; });
     ['checks', 'moves', 'times'].forEach(function (k) { if (!isObj(d[k])) d[k] = {}; });
     if (typeof d.recap !== 'string') d.recap = ''; // F51: last week's recap closed (its end date)
+    if (!isObj(d.result) || !(d.result.sec > 0 || d.result.none)) d.result = null; // F52: { sec } or { none: true }
     return d;
   }
   /** Journal parts that change the plan (F20, F21, F23); null when there are none, so older plans keep their key. */
@@ -471,8 +473,27 @@
     function put(el, v) { if (document.activeElement !== el) el.value = v || ''; }
     put(sd, mode === 'start' ? state.race.startDate : mode === 'weeks' ? info && info.startDate : defaultStart());
     put(wk, mode === 'weeks' ? state.race.weeks : info && info.weeks);
-    $('#prepNote').textContent = !state.race.date ? t('prepNoDate') :
-      !mode && info && info.error ? t('prepAutoLate', { d: fmtDate(defaultStart(), { weekday: 'short', day: 'numeric', month: 'short' }) }) : t('prepHint');
+    var c = state.carry, rest = c && c.rest && mode === 'start' && state.race.startDate === c.start; // F52
+    $('#prepNote').textContent = (rest ? t(c.rest > 1 ? 'cyRestN' : 'cyRest1', { n: c.rest }) + ' ' : '') + (!state.race.date ? t('prepNoDate') :
+      !mode && info && info.error ? t('prepAutoLate', { d: fmtDate(defaultStart(), { weekday: 'short', day: 'numeric', month: 'short' }) }) : t('prepHint'));
+    renderCarry();
+  }
+  /** F52: step 1 of a plan made after a race: what is already filled in, and the way back to the plan just finished. */
+  function renderCarry() {
+    var el = $('#carryCard'), c = state.carry, p = state.profile;
+    el.hidden = !c || !!state.plan;
+    if (el.hidden) { el.innerHTML = ''; return; }
+    function row(k, v) { return v ? '<div class="brief-row b-static"><span class="b-k">' + esc(t(k)) + '</span><span class="b-v">' + esc(v) + '</span></div>' : ''; }
+    var races = RACES.filter(raceFilled).map(function (k) {
+      var s = Calc.parseTime(p['t' + k], k), m = String(p['m' + k] || '');
+      return !s ? '' : t('cyRaceVal', { d: t('d' + k), t: Calc.fmtTime(s) }) + (/^\d{4}-\d\d$/.test(m) ? ' (' + fmtDate(m + '-15', { month: 'long', year: 'numeric' }) + (c.kept === k ? ', ' + t('cyKept') : '') + ')' : c.kept === k ? ' (' + t('cyKept') + ')' : '');
+    }).filter(Boolean);
+    var days = state.prefs.days.map(function (on, d) { return on ? t('wd' + d) : ''; }).filter(Boolean), long = recentLong();
+    el.innerHTML = '<h3>' + esc(t('cyTitle')) + '</h3>' + row(races.length > 1 ? 'cyRaces' : 'cyRace', races.join(' · ')) +
+      row('briefKm', filled(p.weekKm) ? p.weekKm + (c.km !== '' && p.weekKm === c.km ? ', ' + t('cyRecent') : '') : '') +
+      row('cyLong', long ? Calc.fmtMinutes(long) : '') +
+      row('runs', state.prefs.runs + (days.length ? ' · ' + days.join(', ') : '')) +
+      (state.saved.some(function (e) { return e.id === c.from; }) ? '<button type="button" class="link small" data-carry-back>' + esc(t('cyBack')) + '</button>' : '');
   }
 
   /* ---------- Step 2: recent races (only those filled, "+ 10 km" to add one) and the folded blocks ---------- */
@@ -795,7 +816,7 @@
     if (phone.matches) {
       var open = !!uiOpen.fw, sub = [];
       if (r.date) sub.push(fmtDate(r.date, { day: 'numeric', month: 'short' }));
-      if (v.main) sub.push(t('probPct', { p: v.pct }) + ' ' + t(v.of));
+      if (v.main && !state.journal.result) sub.push(t('probPct', { p: v.pct }) + ' ' + t(v.of));
       el.innerHTML = '<button type="button" class="fw-sum" data-fw-toggle aria-expanded="' + open + '" aria-controls="fwBody"><span class="fw-goal"><strong>' +
         esc(name + (ts ? ' · ' + Calc.fmtTime(ts) : '')) + '</strong><span class="muted">' + esc(sub.join(' · ')) + '</span></span></button>' + pathHtml(state.plan) +
         '<div id="fwBody"' + (open ? '' : ' hidden') + '><p class="muted fw-full">' + esc(bits.join(' · ')) + pill + '</p>' + followBriefHtml(v) + act + '</div>';
@@ -812,7 +833,8 @@
     var gone = ended ? n : live < 0 ? 0 : live + (over ? 1 : 0);
     var left = ended ? t('fpEnd') : live < 0 ? t('fpStart', { d: dayText(ws[0].firstDay) }) :
       t(!over ? 'fpWeek' : Track.weekFull(ws[live], state.feedback) ? 'fpFull' : 'fpOver', { i: live + 1, n: n });
-    var right = ended ? '' : days > 1 ? t('fpDays', { n: days }) : t(days ? 'fpTomorrow' : 'fpToday');
+    var res = state.journal.result;
+    var right = ended ? (res && res.sec ? t('plansResult', { t: Calc.fmtTime(res.sec) }) : '') : days > 1 ? t('fpDays', { n: days }) : t(days ? 'fpTomorrow' : 'fpToday');
     return '<div class="fw-path"><div class="fp-bars" role="img" aria-label="' + esc(t('fpAria', { a: gone, n: n })) + '">' + ws.map(function (w, i) {
       return '<i class="' + (i < gone ? 'done' : i === live ? 'now' : '') + '" style="height:' + Math.max(12, Math.round(w.load / max * 100)) + '%"></i>';
     }).join('') + '</div><div class="fp-txt muted"><span>' + esc(left) + '</span><span>' + esc(right) + '</span></div></div>';
@@ -831,7 +853,8 @@
   function followBriefHtml(v) {
     var row = function (k, val) { return '<div class="brief-row b-static"><span class="b-k">' + esc(t(k)) + '</span><span class="b-v">' + val + '</span></div>'; };
     var h = '<div class="fw-brief">';
-    if (v.main) h += '<details class="brief-row fw-chance"' + keepOpen('fw-chance', false) + '><summary><span class="b-k">' + esc(t('briefChance')) + '</span>' +
+    // F52: no chance left once the race is run
+    if (v.main && !state.journal.result) h += '<details class="brief-row fw-chance"' + keepOpen('fw-chance', false) + '><summary><span class="b-k">' + esc(t('briefChance')) + '</span>' +
       '<span class="b-v"><b class="b-pct t-' + v.color + '">' + esc(t('probPct', { p: v.pct })) + '</b> ' + esc(t(v.of)) + '</span><span class="b-act">' + esc(t('briefDetails')) + '</span></summary>' +
       '<div class="b-body prob t-' + v.color + '"><div class="prob-main">' + v.main + '</div>' + v.lite + '<div class="prob-more-flat">' + v.more + '</div>' + v.foot + '</div></details>';
     var tier = cardTier(), km = planKmInfo(state.plan), e = cardIndex();
@@ -932,6 +955,8 @@
         state.plan = plan;
         state.planKey = inputsKey();
         state.tab = 'plan';
+        state.carry = null;
+        if (editSnap && (editSnap.race.date !== state.race.date || editSnap.race.distance !== state.race.distance)) state.journal.result = null; // another race
         resetRaces();
         renderRaces();
       }
@@ -1270,7 +1295,7 @@
       state.race = clone(e.race); state.profile = clone(e.profile); state.prefs = clone(e.prefs);
       state.plan = clone(e.plan); state.planKey = e.planKey; state.feedback = clone(e.feedback || {});
       state.journal = withJournal(clone(e.journal));
-      state.currentId = e.id; state.errors = []; state.tab = 'plan'; state.calMonth = '';
+      state.currentId = e.id; state.errors = []; state.tab = 'plan'; state.calMonth = ''; state.carry = null; raceEdit = false;
       editing = false; editSnap = null; resetRaces();
       applyMoves(state.plan);
       refreshStalePlan();
@@ -1318,6 +1343,7 @@
       var cur = e.id === state.currentId;
       return '<li class="' + (cur ? 'cur' : '') + '"><div class="p-main"><b>' + esc(entryName(e)) + '</b>' + (cur ? ' <span class="pill">' + esc(t('currentPlan')) + '</span>' : '') +
         '<span class="muted">' + esc(t('d' + r.distance)) + (ts ? ' · ' + Calc.fmtTime(ts) : '') + (r.date ? ' · ' + esc(fmtDate(r.date)) : '') +
+        (e.journal && e.journal.result && e.journal.result.sec ? ' · <b>' + esc(t('plansResult', { t: Calc.fmtTime(e.journal.result.sec) })) + '</b>' : '') +
         (e.prefs && e.prefs.runs ? ' · ' + esc(t('plansRuns', { n: e.prefs.runs })) : '') +
         ' · ' + esc(t('savedOn', { d: fmtDate(Plan.iso(new Date(e.savedAt))) })) + '</span></div>' +
         // The plan on screen is saved by itself: it can't be deleted here (leave it with "New plan" first)
@@ -1342,18 +1368,45 @@
   }
   /** "New plan" (⋯ menu): the plan followed stays in "My plans"; same runner and training week, new goal. */
   function newPlan() {
-    confirmBox(t('confirmNewTitle'), t('confirmNewText'), t('newOk'), function () {
-      autoStore(false);
-      var fresh = clone(DEFAULT);
-      fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next; fresh.noStats = state.noStats;
-      fresh.profile = clone(state.profile); fresh.prefs = clone(state.prefs); fresh.prefs.rotation = 0;
-      Object.keys(state).forEach(function (k) { delete state[k]; });
-      merge(state, fresh);
-      editing = true; editSnap = null; uiOpen = {}; wizStep = 1;
-      save();
-      renderAll();
-      window.scrollTo(0, 0);
-    });
+    confirmBox(t('confirmNewTitle'), t('confirmNewText'), t('newOk'), function () { startPlan(); });
+  }
+  /** The form for another plan. o (F52): { profile, race, carry } from the plan just finished. */
+  function startPlan(o) {
+    o = o || {};
+    autoStore(false);
+    var fresh = clone(DEFAULT);
+    fresh.lang = state.lang; fresh.saved = state.saved; fresh.next = state.next; fresh.noStats = state.noStats;
+    fresh.profile = o.profile || clone(state.profile); fresh.prefs = clone(state.prefs); fresh.prefs.rotation = 0;
+    merge(fresh.race, o.race || {});
+    fresh.carry = o.carry || null;
+    if (fresh.carry) fresh.carry.from = state.currentId;
+    Object.keys(state).forEach(function (k) { delete state[k]; });
+    merge(state, fresh);
+    editing = true; editSnap = null; uiOpen = {}; wizStep = 1; raceEdit = false;
+    if (o.carry) resetRaces();
+    save();
+    renderAll();
+    window.scrollTo(0, 0);
+  }
+  /** F52: "Prepare my next plan", after the race: the time just run, the re-tests, the km a week and the longest run of
+   *  the last normal weeks are filled in; the start waits for the easy weeks. Everything can be changed in the form. */
+  function nextPlan() {
+    var plan = state.plan, res = state.journal.result || {}, k = plan.raceKey, p = clone(state.profile), kept = '';
+    var byDate = function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; };
+    state.journal.retests.slice().sort(byDate).forEach(function (r) { if (RACES.indexOf(r.key) >= 0) Calc.addRace(p, r.key, r.value, r.dplus, r.date); });
+    if (res.sec) {
+      if (!Calc.addRace(p, k, Calc.fmtTime(res.sec), state.race.dplus, plan.raceDate)) kept = k;
+      if (String(p['n' + k]) === '0') p['n' + k] = '1';
+    }
+    var et = state.journal.etests.slice().sort(byDate).pop();
+    if (et) { p.e3 = String(et.e3); p.e12 = String(et.e12); }
+    var vol = Track.recentVolume(plan, state.feedback);
+    if (vol) { p.weekKm = String(vol.km); p.lrH = String(Math.floor(vol.longMin / 60)); p.lrM = String(vol.longMin % 60); }
+    p.runsNow = String(state.prefs.runs);
+    if (p.structured === 'no') p.structured = 'yes';
+    var rest = res.sec ? Track.REST_WEEKS[k] : 0, start = addDaysIso(Plan.weekAfter(plan.raceDate), 7 * rest), race = { distance: k };
+    if (rest && start >= defaultStart()) { race.prepMode = 'start'; race.startDate = start; } else rest = 0; // later: next Monday, as usual
+    startPlan({ profile: p, race: race, carry: { start: start, rest: rest, km: vol ? p.weekKm : '', kept: kept } });
   }
 
   /* ---------- dialogs ---------- */
@@ -1435,6 +1488,10 @@
   /** F51: one card at most above the next run: the session to rate, else the load advice, else the week's recap.
    *  The reaction to a rating (F50) opens the card that follows it. */
   function topCardHtml(plan) {
+    if (state.journal.result && !raceEdit) return raceResultHtml(plan); // F52: after the race, nothing else
+    var race = raceAsk(plan);
+    if (race) return raceAskHtml(race);
+    if (raceOver(raceSess(plan))) return '';
     var s = askedSession(plan), said = !!s && fbSaid === Track.sid(s);
     if (s && !said) return askHtml(plan);
     var a = Track.advice(plan, state.feedback), rec = recapOf(plan), mine = !!a && said && Track.sid(a.from) === fbSaid;
@@ -1490,12 +1547,13 @@
   }
   /** "Next run" tab: what to do now (one card at most, F51), then the next run. */
   function nextTabHtml(plan) {
-    var h = topCardHtml(plan) + nextRunHtml(plan);
-    if (!upcoming(plan).length) h += '<div class="box ok">' + esc(t(plan.raceDate < todayIso() ? 'nextAfterRace' : 'nextNone')) + '</div>';
+    var res = state.journal.result, h = topCardHtml(plan) + (res ? '' : nextRunHtml(plan));
+    if (!res && !raceAsk(plan) && !upcoming(plan).length) h += '<div class="box ok">' + esc(t(plan.raceDate < todayIso() ? 'nextAfterRace' : 'nextNone')) + '</div>';
     return h;
   }
   /** Something waits for the runner on "Next run" (a session to rate, a check-in to answer, advice not applied): dot on the tab. */
   function nextWaiting(plan) {
+    if (raceOver(raceSess(plan))) return !!raceAsk(plan);
     if (!fbSaid && askedSession(plan)) return true;
     var r = recapOf(plan), a = Track.advice(plan, state.feedback);
     return !!(r && r.check) || !!(a && !adviceApplied(a));
@@ -1728,11 +1786,141 @@
     }
     return '<div class="rpe-wrap"><div class="rpe">' + h + '</div></div>';
   }
+  /* ---------- F52: after the race — its time, what it says, the next plan ---------- */
+  var raceEdit = false; // "Change my time" tapped
+  function raceSess(plan) { return Track.sessions(plan).filter(function (s) { return s.type === 'RACE'; })[0] || null; }
+  function raceOver(s) { return !!s && (s.date < todayIso() || (s.date === todayIso() && sessOver(s))); }
+  /** The race, when its time is to be asked: once over and for as long as there is no answer, or on demand; else null. */
+  function raceAsk(plan) {
+    var s = raceSess(plan), id = s && Track.sid(s);
+    if (!s || raceEdit) return s;
+    if (state.journal.result) return null;
+    return askNow === id || (raceOver(s) && askLater !== id) ? s : null;
+  }
+  function raceName() { return state.race.name || t('d' + state.race.distance); }
+  function raceFormHtml(inWindow) {
+    var ts = state.plan.targetSec, res = state.journal.result, cur = res && res.sec;
+    var hours = Plan.isShort(state.plan.raceKey) ? Math.max(ts, cur || 0) >= 3600 : true;
+    function part(sec, k) { return k === 'h' ? Math.floor(sec / 3600) : k === 'm' ? Math.floor(sec % (hours ? 3600 : 1e9) / 60) : Math.round(sec) % 60; }
+    function inp(k, lbl, max) {
+      return '<input type="number" inputmode="numeric" min="0" max="' + max + '" data-rr="' + k + '" value="' + (cur ? part(cur, k) : '') + '" placeholder="' + (k === 'h' ? part(ts, k) : Calc.pad(part(ts, k))) +
+        '" aria-label="' + esc(t(lbl)) + '"><span>' + esc(t(k === 'h' ? 'h' : k === 'm' ? 'min' : 'sec')) + '</span>';
+    }
+    return '<form class="rr-form" novalidate><div class="rr-time">' + (hours ? inp('h', 'rrH', 9) : '') + inp('m', 'rrM', hours ? 59 : 99) + inp('s', 'rrS', 59) + '</div>' +
+      '<p class="small err rr-err" role="alert" hidden></p><button type="submit" class="btn-primary wide">' + esc(t('rrSave')) + '</button></form>' +
+      '<div class="ask-foot"><button type="button" class="link small" data-race-none>' + esc(t('rrNone')) + '</button>' +
+      (raceEdit ? '<button type="button" class="link small" data-race-cancel>' + esc(t('cancel')) + '</button>' :
+        inWindow ? '' : '<button type="button" class="link small" data-ask-later>' + esc(t('askLater')) + '</button>') + '</div>';
+  }
+  function raceAskHtml(s) {
+    var today = todayIso(), ts = state.plan.targetSec;
+    var q = s.date === today ? t('rrAskToday') : s.date === addDaysIso(today, -1) ? t('rrAskYest') : t('rrAskDay', { d: fmtShort(s.date) });
+    return '<section class="box ask" data-sid="' + esc(Track.sid(s)) + '"><h3>' + esc(q) + '</h3><p class="muted small">' + esc(raceName() + ' · ' + t('followTarget', { t: Calc.fmtTime(ts) })) + '</p>' + raceFormHtml() + '</section>';
+  }
+  /** The runner's time at the start of the plan on this race: their own race of less than 6 months on the distance, else
+   *  the estimate the chance started from (est). */
+  function raceStart() {
+    var b = best(), plan = state.plan, k = plan.raceKey, d0 = plan.startDate;
+    if (!b) return null;
+    var own = b.all.filter(function (r) { return r.key === k; })[0], m = own ? Calc.monthsAgo(own.month, d0) : null;
+    if (own && m !== null && m > Calc.MULTI.oldAlert) own = null;
+    var cr = own ? null : Calc.chanceRef(b.all, k, d0), flat = own ? own.flatSec : cr && cr.sec;
+    return flat ? { sec: Math.round(flat * Calc.hillFactor(state.race.dplus, Calc.DIST[k])), est: !own } : null;
+  }
+  /** "32 s", "1 min 28 s", "1 h 02 min" */
+  function gapText(sec) {
+    sec = Math.abs(Math.round(sec));
+    if (sec < 60) return sec + '\u00a0s';
+    if (sec >= 3600) return Calc.fmtMinutes(sec / 60).replace(/ /g, '\u00a0');
+    return Math.floor(sec / 60) + '\u00a0min' + (sec % 60 ? '\u00a0' + sec % 60 + '\u00a0s' : '');
+  }
+  function raceTitle(r, sec) { return t(r.say === 'hit' ? 'rrHit' : r.say === 'near' ? 'rrNear' : 'rrDone', { t: Calc.fmtTime(sec), g: gapText(r.gap) }); }
+  /** Start, target and time on one line: faster is further right. */
+  function raceLineHtml(sec, target, start) {
+    var pts = [sec, target].concat(start ? [start.sec] : []), hi = Math.max.apply(null, pts), lo = Math.min.apply(null, pts);
+    function x(v) { return hi === lo ? 50 : Math.round((12 + 76 * (hi - v) / (hi - lo)) * 10) / 10; }
+    var xs = start ? x(start.sec) : x(sec), xt = x(target), xr = x(sec);
+    function lbl(at, k, v, low) { return '<i class="rr-tick" style="left:' + at + '%"></i><span class="rr-lbl' + (low ? ' low' : '') + '" style="left:' + at + '%">' + esc(t(k)) + '<br>' + esc(v) + '</span>'; }
+    var tight = start && Math.abs(xs - xt) < 27;
+    return '<div class="rr-line' + (tight ? ' tight' : '') + '" style="--x0:' + Math.min(xs, xr) + '%;--x:' + xr + '%"><i class="rr-rail"></i><i class="rr-run"></i>' +
+      (start ? lbl(xs, 'rrStart', (start.est ? '≈ ' : '') + Calc.fmtTime(start.sec)) : '') + lbl(xt, 'rrGoal', Calc.fmtTime(target), tight) +
+      '<i class="rr-dot"></i><b class="rr-val">' + esc(Calc.fmtTime(sec)) + '</b></div>';
+  }
+  function raceResultHtml(plan) {
+    var res = state.journal.result, sec = res.sec, rest = Track.REST_WEEKS[plan.raceKey];
+    var btn = '<button type="button" class="btn-primary wide" data-next-plan>' + esc(t('rrNext')) + '</button><p class="muted small">' + esc(t('rrNextSub')) + '</p>';
+    if (!sec) return '<section class="box ask rr"><h3 tabindex="-1">' + esc(t('rrNoneT')) + '</h3><p>' + esc(t('rrNoneP')) + '</p>' + btn +
+      '<button type="button" class="link small" data-race-edit>' + esc(t('askEdit')) + '</button></section>';
+    var start = raceStart(), r = Track.raceResult(sec, plan.targetSec, start && start.sec), say = [];
+    if (r.say === 'hit') say.push(r.gap ? t('rrBetter', { g: gapText(r.gap) }) : t('rrExact'));
+    if (r.gain > 0) say.push(t(start.est ? 'rrGainEst' : 'rrGain', { g: gapText(start.est && r.gain >= 60 ? Math.round(r.gain / 60) * 60 : r.gain) }));
+    if (!say.length) say.push(t('rrHard'));
+    var runs = Track.sessions(plan).filter(isRun), done = runs.filter(function (s) { return Track.isDone(state.feedback, s); }).length;
+    return '<section class="box ask rr"><h3 tabindex="-1">' + esc(raceTitle(r, sec)) + '</h3><p>' + esc(say.join(' ')) + '</p>' + raceLineHtml(sec, plan.targetSec, start) +
+      '<p class="rr-plan"><span class="muted">' + esc(t('rrPlan')) + '</span><span>' + esc(t(done > 1 ? 'rrPlanVal' : 'rrWeeks', { w: plan.weeks.length, a: done, b: runs.length })) + '</span></p>' +
+      '<button type="button" class="link small" data-race-edit>' + esc(t('rrEdit')) + '</button></section>' +
+      '<section class="box rr-now"><h3>' + esc(t('rrNow')) + '</h3><p>' + esc(t(rest > 1 ? 'rrRestN' : 'rrRest1', { n: rest })) + '</p>' + btn + '</section>';
+  }
+  /** Session window of the race: its time instead of the 1–10 effort. */
+  function raceWindowHtml(s, f) {
+    var res = state.journal.result, start = res && res.sec ? raceStart() : null;
+    return '<div class="fb" data-sid="' + esc(Track.sid(s)) + '"><div class="fb-head"><span class="fb-title">' + esc(t('rrTitle')) + '</span></div>' +
+      (res && !raceEdit ? '<p><b>' + esc(res.sec ? raceTitle(Track.raceResult(res.sec, state.plan.targetSec, start && start.sec), res.sec) : t('rrNoneT')) + '</b></p>' +
+        '<button type="button" class="link small" data-race-edit>' + esc(t(res.sec ? 'rrEdit' : 'askEdit')) + '</button>' : raceFormHtml(true)) + fbMoreHtml(s, f) + '</div>';
+  }
+  /** r: { sec } or { none: true }. Kept with the plan (journal); the race is marked done, or not done. */
+  function setRace(r) {
+    var s = raceSess(state.plan), id = Track.sid(s), f = state.feedback[id] || {};
+    state.journal.result = r;
+    if (r.sec) { f.done = true; delete f.skipped; countUse('seance-notee'); } else f = { skipped: true, note: f.note || '' };
+    state.feedback[id] = f;
+    raceEdit = false; askNow = ''; askLater = ''; fbSaid = '';
+    syncEntry();
+    save();
+    renderFollow();
+    renderResult();
+    var inWin = refreshWindow(id), box = $('#result .rr');
+    if (inWin || !box) return;
+    box.classList.add('fresh');
+    box.querySelector('h3').focus({ preventScroll: true });
+    if (box.getBoundingClientRect().top < 0) box.scrollIntoView({ block: 'start' });
+  }
+  function bindRace() {
+    document.addEventListener('submit', function (e) {
+      if (!e.target.classList || !e.target.classList.contains('rr-form')) return;
+      e.preventDefault();
+      var v = {}, bad = false, ts = state.plan.targetSec;
+      Array.prototype.forEach.call(e.target.querySelectorAll('[data-rr]'), function (i) {
+        v[i.getAttribute('data-rr')] = +i.value || 0;
+        if (+i.value < 0 || +i.value > +i.max) bad = true;
+      });
+      var sec = (v.h || 0) * 3600 + v.m * 60 + v.s, err = e.target.querySelector('.rr-err');
+      if (bad || !(sec > ts / 2 && sec < ts * 3)) { err.textContent = t('rrErr'); err.hidden = false; return; }
+      setRace({ sec: sec });
+    });
+    document.addEventListener('click', function (e) {
+      var b = e.target.closest && e.target.closest('[data-race-none],[data-race-edit],[data-race-cancel],[data-next-plan],[data-carry-back]');
+      if (!b) return;
+      if (b.hasAttribute('data-next-plan')) { nextPlan(); return; }
+      if (b.hasAttribute('data-carry-back')) {
+        openPlan(state.carry.from);
+        if (state.plan) { state.tab = 'next'; save(); renderResult(); }
+        return;
+      }
+      if (b.hasAttribute('data-race-none')) { setRace({ none: true }); return; }
+      raceEdit = b.hasAttribute('data-race-edit');
+      renderResult();
+      var inWin = refreshWindow(Track.sid(raceSess(state.plan)));
+      var i = raceEdit && (inWin ? $('#modal') : $('#result')).querySelector('.rr-form input');
+      if (i) i.focus({ preventScroll: true });
+    });
+  }
+
   /** Real duration, note and actual load, folded. */
   function fbMoreHtml(s, f) {
     var a = Track.actualLoad(state.feedback, s), id = Track.sid(s);
     return '<details class="fb-more"' + keepOpen('fb|' + id, false) + '><summary>' + esc(t('askMore')) + '</summary>' +
-      (s.type === 'PPG' || f.skipped ? '' : '<label class="fb-f"><span>' + esc(t('fbDur')) + '</span><input type="number" min="0" class="w-s" data-fb="dur" value="' + esc(f.dur || '') +
+      (s.type === 'PPG' || s.type === 'RACE' || f.skipped ? '' : '<label class="fb-f"><span>' + esc(t('fbDur')) + '</span><input type="number" min="0" class="w-s" data-fb="dur" value="' + esc(f.dur || '') +
       '" placeholder="' + Math.round(Plan.totalMin(s)) + '"></label>') +
       '<input type="text" class="fb-note" data-fb="note" value="' + esc(f.note || '') + '" placeholder="' + esc(t('fbNote')) + '" aria-label="' + esc(t('fbNote')) + '">' +
       '<div class="fb-load">' + (a !== null ? esc(t('fbLoad', { n: num(a) })) : '') + '</div></details>';
@@ -1742,6 +1930,7 @@
     var id = Track.sid(s), f = state.feedback[id];
     if (!f && s.date > todayIso()) return '';
     f = f || {};
+    if (s.type === 'RACE') return raceWindowHtml(s, f);
     var ppg = s.type === 'PPG';
     return '<div class="fb" data-sid="' + esc(id) + '"><div class="fb-head"><span class="fb-title">' + esc(t('fbTitle')) + '</span>' +
       '<label class="chk"><input type="checkbox" data-fb="done"' + (f.done ? ' checked' : '') + '> ' + esc(t('fbDone')) + '</label></div>' +
@@ -1767,15 +1956,15 @@
   /** The session the "Next run" tab asks about, or whose reaction it shows; null when there is none. */
   function askedSession(plan) {
     var s = (fbSaid || askNow) && Track.find(plan, fbSaid || askNow);
-    if (s) return isRun(s) ? s : null;
+    if (s) return isRun(s) && s.type !== 'RACE' ? s : null; // the race is asked its time (raceAsk)
     s = Track.toAsk(plan, state.feedback, todayIso(), sessOver);
-    return s && Track.sid(s) !== askLater ? s : null;
+    return s && s.type !== 'RACE' && Track.sid(s) !== askLater ? s : null;
   }
   function askHtml(plan) {
     var s = askedSession(plan);
     if (!s) return '';
     var id = Track.sid(s), today = todayIso(), f = state.feedback[id] || {};
-    var q = s.type === 'RACE' ? t('askRace') : s.date === today ? t('askToday') : s.date === addDaysIso(today, -1) ? t('askYest') : t('askDay', { d: dayText(s.date) });
+    var q = s.date === today ? t('askToday') : s.date === addDaysIso(today, -1) ? t('askYest') : t('askDay', { d: dayText(s.date) });
     return '<section class="box ask" data-sid="' + esc(id) + '"><h3>' + esc(q) + '</h3><p class="muted small">' + esc(t('askMeta', { s: sessName(s), e: s.effort })) + '<br>' + esc(t('askScale')) + '</p>' +
       rpeHtml(f.rpe) + '<div class="ask-foot"><button type="button" class="link small" data-skip>' + esc(t('askSkip')) + '</button>' +
       '<button type="button" class="link small" data-ask-later>' + esc(t('askLater')) + '</button></div></section>';
@@ -1788,6 +1977,7 @@
     e.journal = withJournal(e.journal);
     e.journal.checks = clone(state.journal.checks);
     e.journal.recap = state.journal.recap;
+    e.journal.result = clone(state.journal.result);
     e.journal.moves = clone(state.journal.moves);  // V4: moved sessions and their own start times
     e.journal.times = clone(state.journal.times);
   }
@@ -1797,6 +1987,7 @@
     else if (field === 'rpe') { f.rpe = el.value; f.done = true; delete f.skipped; }
     else if (field === 'skipped') { if (el.value) { f = { skipped: true, note: f.note || '' }; } else delete f.skipped; } // F50: "Not done"
     else f[field] = el.value;
+    if (field === 'done' && !f.done && /\|RACE$/.test(id)) { state.journal.result = null; renderFollow(); } // F52: unticked: its time goes too
     if ((field === 'done' && f.done) || field === 'rpe') countUse('seance-notee');
     if (!f.done && !f.rpe && !f.dur && !f.note && !f.skipped) delete state.feedback[id]; else state.feedback[id] = f;
     syncEntry();
@@ -1839,7 +2030,7 @@
           else { if (box.classList.contains('wk-rpe')) wkAsk = id; else askNow = id; askLater = ''; }
           fbSaid = '';
           renderResult();
-          var b = $('#result [data-sid="' + id + '"] [data-rpe]');
+          var b = $('#result [data-sid="' + id + '"] [data-rpe], #result [data-sid="' + id + '"] .rr-form input');
           if (b) { b.focus({ preventScroll: true }); if (el.hasAttribute('data-ask-now')) b.closest('.box').scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'center' }); }
         }
         return;
@@ -1985,7 +2176,7 @@
   var wkAsk = null; // F47: the session just ticked Done in the weeks, asking for its RPE // F42: the session's steps unfolded in the card (this visit only)
   var NR_STEPS = ['f_warmup', 'f_main', 'f_rec', 'f_cd', 'f_note'];
   function nextRunHtml(plan) {
-    var asked = askedSession(plan), list = upcoming(plan); // today's session stays here until it is rated: it may not be run yet
+    var asked = raceAsk(plan) || askedSession(plan), list = upcoming(plan); // today's session stays here until it is rated: it may not be run yet
     if (!list.length) return '';
     var week = list.filter(function (x) { return inForecast(x) || Track.sid(x) === nrFocus; });
     if (!week.length) week = [list[0]];
@@ -2015,7 +2206,7 @@
     if (s.home) h += '<p class="small nr-moved">' + esc(t('nrMoved', { d: dayText(s.home) })) + ' <button type="button" class="link small" data-nr-unmove="' + id + '">' + esc(t('nrUnmove')) + '</button></p>';
     if (warn) h += '<div class="box warn small">' + esc(warn) + '</div>';
     h += '<div class="nr-wxl" data-wxline="' + id + '">' + wxLineHtml(s) + '</div>' +
-      (s.date === todayIso() && s !== asked ? '<p class="nr-asknow" data-sid="' + id + '"><button type="button" class="link small" data-ask-now>' + esc(t('askNow')) + '</button></p>' : '');
+      (s.date === todayIso() && s !== asked ? '<p class="nr-asknow" data-sid="' + id + '"><button type="button" class="link small" data-ask-now>' + esc(t(s.type === 'RACE' ? 'askNowRace' : 'askNow')) + '</button></p>' : '');
     // Actions and their panels
     var days = s.type === 'RACE' ? null : moveTargets(s), strong = fuelStrong(s);
     var acts = [['move', 'calendar', 'nrActMove'], ['time', 'clock', 'nrActTime'], ['outfit', 'longSleeve', 'nrActOutfit'], ['fuel', 'bolt', 'nrActFuel']]
@@ -3516,7 +3707,7 @@
     $('#result').addEventListener('click', function (e) {
       var tab = e.target.closest('[data-tab]');
       var weeks = function () { if (state.tab === 'plan' && state.planView === 'list') scrollToCurWeek(); }; // F38: the view opens on this week
-      if (tab || e.target.closest('[data-view]')) { fbSaid = ''; askNow = ''; recapNow = false; } // F50: the reaction goes with the view it was given in
+      if (tab || e.target.closest('[data-view]')) { fbSaid = ''; askNow = ''; recapNow = false; raceEdit = false; } // F50: the reaction goes with the view it was given in
       if (e.target.closest('[data-recap-close]')) { closeRecap(); return; }
       if (e.target.closest('[data-recap-now]')) {
         recapNow = true; fbSaid = '';
@@ -3580,7 +3771,7 @@
       if (e.target.id === 'rtKey') { retestForm(); return; }
       if (e.target.hasAttribute && e.target.hasAttribute('data-wk-done')) { // F38; F47: ticked without an RPE yet, ask for it
         var wid = e.target.getAttribute('data-wk-done'), ws = Track.find(state.plan, wid), wf = state.feedback[wid] || {};
-        wkAsk = e.target.checked && ws && ws.type !== 'PPG' && !wf.rpe ? wid : null;
+        wkAsk = e.target.checked && ws && ws.type !== 'PPG' && ws.type !== 'RACE' && !wf.rpe ? wid : null; // the race: its time, in "Next run"
         setFeedback(wid, 'done', e.target);
         return;
       }
@@ -3590,6 +3781,7 @@
     bindFeedback();
     $('#clearBtn').addEventListener('click', clearAll);
     bindNextRun();
+    bindRace();
     var rs, lastW = $('#result').clientWidth;
     window.addEventListener('resize', function () {
       clearTimeout(rs);
@@ -3629,7 +3821,7 @@
     editSnap = { race: clone(e.race), profile: clone(e.profile), prefs: clone(e.prefs) };
   })();
   // Coming back to the app: "Next run" first (the plan just built opened on "Plan"); nothing left to run → "Plan".
-  if (state.plan) state.tab = upcoming(state.plan).length || askedSession(state.plan) ? 'next' : 'plan';
+  if (state.plan) state.tab = upcoming(state.plan).length || askedSession(state.plan) || raceAsk(state.plan) || state.journal.result ? 'next' : 'plan';
   if (state.plan && !editing) save(); // a plan from before auto-save goes into "My plans" now
   renderAll();
   countUse('/'); // F48: one visit

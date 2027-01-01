@@ -144,6 +144,16 @@ var Calc = (function () {
     else { p['t' + key] = value; p['d' + key] = dplus; }
     return results(p)[0] || null;
   }
+  /** F52: a race run during the plan goes into the profile (one race per distance, `date` ISO). The rule of bestResult
+   *  applies: a faster race of the last 6 months (or of a month not said) stays. → true when the new one is taken. */
+  function addRace(profile, key, value, dplus, date) {
+    var now = testResult(key, value, dplus), old = testResult(key, profile['t' + key], profile['d' + key]);
+    if (!now) return false;
+    var m = monthsAgo(String(profile['m' + key] || ''), date);
+    if (old && old.vdot > now.vdot && !(m !== null && m > MULTI.oldAlert)) return false;
+    profile['t' + key] = value; profile['d' + key] = dplus || ''; profile['m' + key] = date.slice(0, 7);
+    return true;
+  }
   /** The reference results (2026-12, "same paces whatever the goal"). Pool: the races, or the half-Cooper / Cooper tests
    *  only when no race is entered (a 6–12 min effort overstates the thresholds of a less enduring runner).
    *  → { used: the highest VDOT (paces, HR, age-graded %: the runner today, the same for every goal),
@@ -568,7 +578,7 @@ var Calc = (function () {
     pickTier: pickTier, tierLevel: tierLevel, doublesOk: doublesOk,
     rawIndex: rawIndex, testIndex: testIndex, raceIndex: raceIndex, endurance: endurance, eProfile: eProfile,
     E_TEST: E_TEST, E_THRESHOLD: E_THRESHOLD, E_FLAT_MAX: E_FLAT_MAX, E_HILLY_MAX: E_HILLY_MAX, E_RATIO_MIN: E_RATIO_MIN,
-    chanceRef: chanceRef, MULTI: MULTI, monthsAgo: monthsAgo, refSd: refSd,
+    addRace: addRace, chanceRef: chanceRef, MULTI: MULTI, monthsAgo: monthsAgo, refSd: refSd,
     gainPct: gainPct, gainRoom: gainRoom, ROOM: ROOM, hrLevel: hrLevel, success: success, tierFor: tierFor, phi: phi,
     DAY_SD: DAY_SD, CHANCE: CHANCE, distExp: distExp, daySd: daySd, chanceBias: chanceBias, tpCdf: tpCdf, shownPct: shownPct,
     GAIN: GAIN, RUN_FACTOR: RUN_FACTOR

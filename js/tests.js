@@ -883,6 +883,27 @@
   ok(Track.recap(pF, asPlanned(runsIn(pF.weeks[pF.weeks.length - 1])), pF.raceDate) === null, 'F51: no recap for the race week');
   ok(Track.checkIns(pF).every(function (x) { return pF.weeks.some(function (w) { return w.end === x.id && w.index === x.week; }); }), 'F51: each check-in belongs to a week of the plan (it shows in its recap)');
 
+  // F52: after the race
+  ok(Track.raceResult(2678, 2700, 2820).say === 'hit' && Track.raceResult(2700, 2700, 2820).say === 'hit' && Track.raceResult(2732, 2700, 2820).say === 'near' &&
+    Track.raceResult(2732, 2700, 2820).gap === 32 && Track.raceResult(2732, 2700, 2820).gain === 88 && Track.raceResult(2860, 2700, 2820).say === 'done' &&
+    Track.raceResult(2732, 2700, null).say === 'done' && Track.raceResult(13265, 13200, 12973).say === 'near' && Track.raceResult(13800, 13200, 12973).say === 'done',
+    'F52: race time against the target and the start of the plan: reached, near (faster than at the start, or just over an easy target), finished');
+  ok(Track.REST_WEEKS['5k'] === 1 && Track.REST_WEEKS['10k'] === 1 && Track.REST_WEEKS.half === 2 && Track.REST_WEEKS.marathon === 3, 'F52: easy weeks before the next plan: 1 (5k, 10k), 2 (half), 3 (marathon)');
+  var norm = pF.weeks.filter(function (w) { return w.phase === 'general' || w.phase === 'specific'; }).slice(-4), normRuns = [], normKm = 0;
+  norm.forEach(function (w) { runsIn(w).forEach(function (s) { normRuns.push(s); normKm += s.km; }); });
+  var vAll = Track.recentVolume(pF, asPlanned(normRuns)), fbHalf = asPlanned(normRuns); delete fbHalf[Track.sid(normRuns[0])];
+  ok(vAll && vAll.km === Math.round(normKm / 4) && vAll.longMin === Math.round(Math.max.apply(null, normRuns.map(Plan.runMin))) && Track.recentVolume(pF, fbHalf).km === vAll.km,
+    'F52: km a week and longest run from the last 4 weeks before the taper; a run without an answer does not lower them', vAll && vAll.km + ' km, ' + vAll.longMin + ' min');
+  var fbOut = {}; normRuns.forEach(function (s, i) { fbOut[Track.sid(s)] = i % 2 ? { skipped: true } : { done: true, rpe: '5' }; });
+  ok(Track.recentVolume(pF, {}) === null && Track.recentVolume(pF, fbOut).km < vAll.km, 'F52: runs not done lower the km a week; too few answers: nothing filled in');
+  function prof(t10, m10) { return { t10k: t10, d10k: '', m10k: m10 }; }
+  var pa = prof('47:00', '2026-11'), pb = prof('47:00', '2026-11'), pc2 = prof('47:00', '2026-06'), pd = prof('', '');
+  ok(Calc.addRace(pa, '10k', '45:32', '', '2027-03-28') && pa.t10k === '45:32' && pa.m10k === '2027-03' && !Calc.addRace(pb, '10k', '47:40', '', '2027-03-28') && pb.t10k === '47:00' &&
+    Calc.addRace(pc2, '10k', '47:40', '', '2027-03-28') && pc2.t10k === '47:40' && Calc.addRace(pd, '10k', '47:40', '', '2027-03-28') && pd.t10k === '47:40',
+    'F52: the race time goes into the profile, unless a faster one of less than 6 months is there');
+  var raceF = allF.filter(function (s) { return s.type === 'RACE'; })[0], fbRace = {}; fbRace[Track.sid(raceF)] = { done: true };
+  ok(Track.actualLoad(fbRace, raceF) === raceF.load && Track.advice(pF, fbRace) === null, 'F52: a race done without an effort keeps its planned load and gives no advice');
+
   // F12 .ics
   var evs = allF.map(function (s) { return { uid: Track.sid(s).replace(/\|/g, '-') + '@train2run', date: s.date, title: 'Tempo 3 × 6′, test; ok', description: 'Échauffement : 10′ footing\nAllure : 4\'31 /km — une très longue description pour vérifier le pliage des lignes à 75 octets, avec des accents éèà' }; });
   var icsTxt = Track.ics(evs, 'Train2Run · test', new Date(Date.UTC(2026, 11, 5, 8, 0, 0)));

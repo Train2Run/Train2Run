@@ -278,6 +278,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 .p-main .muted { font-size: 0.78rem; }
 .p-act { display: flex; gap: 12px; flex-shrink: 0; }
 .p-main .pill { align-self: flex-start; margin: 2px 0; }
+@media (max-width: 640px) { .plans li { flex-wrap: wrap; gap: 4px 10px; } .p-main { flex: 1 1 100%; } }
 .pill { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; color: var(--green-dark); background: var(--green-soft); padding: 1px 6px; border-radius: 99px; }
 
 /* Advice */
@@ -850,6 +851,31 @@ table.t tr.cur-row td:first-child { box-shadow: inset 3px 0 0 var(--green-dark);
 .rc-check .chk-q { margin-top: 4px; }
 .rc-check .chk-q li { border-top-color: var(--green-line); }
 .rc-check .chk-q button { min-height: 36px; min-width: 46px; }
+/* F52: after the race: its time, start / target / time on one line, the next plan */
+.rr-time { display: flex; align-items: center; gap: 6px; margin: 12px 0; }
+.rr-time input { width: 62px; height: 44px; padding: 0 4px; text-align: center; font: inherit; font-size: 1.1rem; font-weight: 700; border: 1px solid var(--line-strong); border-radius: var(--radius-small); background: var(--white); color: var(--ink); }
+.rr-time input::placeholder { color: var(--muted); opacity: 0.55; font-weight: 400; }
+.rr-time span { margin-right: 4px; color: var(--muted); }
+.rr-form .btn-primary, .rr .btn-primary, .rr-now .btn-primary { min-height: 44px; max-width: 620px; }
+.rr-err { margin: 0 0 8px; }
+.rr h3 { outline: none; }
+.rr-line { position: relative; height: 84px; max-width: 620px; margin: 10px 0 2px; }
+.rr-line.tight { height: 118px; }
+.rr-line i { position: absolute; }
+.rr-rail { left: 0; right: 0; top: 38px; height: 4px; border-radius: 2px; background: var(--white); }
+.rr-run { left: var(--x0); width: calc(var(--x) - var(--x0)); top: 38px; height: 4px; background: var(--green); transform-origin: left; }
+.rr-tick { top: 33px; width: 2px; height: 14px; margin-left: -1px; background: var(--muted); }
+.rr-lbl { position: absolute; top: 50px; transform: translateX(-50%); font-size: 0.78rem; line-height: 1.3; text-align: center; white-space: nowrap; color: var(--muted); }
+.rr-lbl.low { top: 84px; }
+.rr-dot { left: var(--x); top: 32px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--green); }
+.rr-val { position: absolute; left: var(--x); top: 4px; transform: translateX(-50%); font-size: 1.05rem; white-space: nowrap; }
+.ask .rr-plan { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; max-width: 620px; padding-top: 8px; border-top: 1px solid var(--green-line); }
+.box.rr-now { background: var(--white); border-color: var(--line); color: var(--ink); }
+.rr-now h3 { margin: 0 0 4px; font-size: 1.02rem; }
+.rr-now p { margin: 4px 0; }
+.rr .btn-primary, .rr-now .btn-primary { margin: 8px 0 4px; }
+.card.carry { margin-top: 10px; }
+.carry .link { min-height: 36px; padding-left: 0; padding-right: 0; }
 /* F51: contact, privacy and version at the end of the page, after the plan */
 .foot .footer { margin-top: 10px; }
 .foot .footer:first-child { margin-top: 0; }
@@ -867,6 +893,9 @@ table.t tr.cur-row td:first-child { box-shadow: inset 3px 0 0 var(--green-dark);
   .recap.fresh, .react.fresh ~ .recap { animation: soft-in 0.25s ease-out; }
   .recap.fresh .rc-bar i, .react.fresh ~ .recap .rc-bar i { animation: bar-in 0.3s ease-out; }
   .fp-bars i.pop { animation: bs-up 0.3s ease-out; }
+  .rr.fresh { animation: soft-in 0.25s ease-out; }
+  .rr.fresh .rr-dot, .rr.fresh .rr-val { animation: rr-go 0.3s ease-out; }
+  .rr.fresh .rr-run { animation: bar-in 0.3s ease-out; }
   details.soft > :not(summary), .soft-in { animation: soft-in 0.2s ease-out; }
   .modal-back.enter { animation: fade-in 0.15s ease-out; }
   .modal-back.enter .modal { animation: soft-in 0.2s ease-out; }
@@ -875,6 +904,7 @@ table.t tr.cur-row td:first-child { box-shadow: inset 3px 0 0 var(--green-dark);
 @keyframes soft-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes bar-in { from { transform: scaleX(0); } }
+@keyframes rr-go { from { left: var(--x0); } }
 @keyframes tick-pop { 0% { transform: scale(0.4); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
 /* F47: session window, the rest folded */
 .md-more { margin: 2px 0 10px; }
