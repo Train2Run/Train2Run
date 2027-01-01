@@ -819,12 +819,54 @@ table.t tr.cur-row td:first-child { box-shadow: inset 3px 0 0 var(--green-dark);
 .react-ok { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex: none; border-radius: 50%; background: var(--green); color: var(--white); font-size: 0.85rem; font-weight: 800; }
 .react .box.advice, .react .box.ok { margin: 8px 0; }
 .adapted.skip { color: var(--muted); background: var(--grey-soft); }
+/* F51: the path of the plan, one bar per week */
+.fw-path { margin-top: 10px; max-width: 620px; }
+.fp-bars { display: flex; align-items: flex-end; gap: 3px; height: 40px; padding: 3px 3px 0; }
+.fp-bars i { flex: 1 1 0; min-width: 0; background: var(--line-strong); border-radius: 2px 2px 0 0; transform-origin: bottom; }
+.fp-bars i.done { background: var(--green); }
+.fp-bars i.now { background: #9bcbb0; box-shadow: 0 0 0 1px var(--white), 0 0 0 3px var(--green); }
+.fp-txt { display: flex; justify-content: space-between; gap: 10px; margin-top: 5px; font-size: 0.8rem; }
+/* F51: on a phone the summary is two lines; the rest unfolds */
+.fw-sum { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 10px; border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.fw-sum::after { content: '›'; flex: none; width: 24px; text-align: center; font-size: 1.4rem; font-weight: 800; line-height: 1; color: var(--green-dark); transform: rotate(90deg); transition: transform 0.15s; }
+.fw-sum[aria-expanded="true"]::after { transform: rotate(-90deg); }
+.fw-full { margin: 10px 0 0; font-size: 0.85rem; }
+#fwBody .fw-act { display: grid; grid-template-columns: 1fr 1fr; margin-top: 6px; }
+#fwBody .fw-act button { min-height: 44px; padding-left: 8px; padding-right: 8px; }
+/* F51: the week's recap */
+.recap h3 { outline: none; }
+.rc-under { margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--green-line); }
+.rc-days { display: flex; gap: 6px; margin: 6px 0; }
+.rc-day { flex: 0 1 44px; min-width: 0; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.rc-day span { display: flex; align-items: center; justify-content: center; width: 38px; max-width: 100%; height: 38px; border-radius: 99px; border: 1.5px solid var(--green); background: var(--green); color: var(--white); font-size: 0.76rem; font-weight: 700; }
+.rc-day.skip span { background: var(--grey-soft); border-color: var(--line-strong); color: var(--muted); }
+.rc-day.open span { background: var(--white); border: 1.5px dashed var(--muted); color: var(--muted); }
+.rc-load > .muted { display: flex; justify-content: space-between; gap: 10px; max-width: 620px; }
+.rc-bar { height: 8px; max-width: 620px; margin: 4px 0 8px; border-radius: 99px; background: var(--white); overflow: hidden; }
+.rc-bar i { display: block; height: 100%; border-radius: 99px; background: var(--green); transform-origin: left; }
+.recap .rc-next { margin: 6px 0; }
+.rc-check { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--green-line); }
+.box .chk-q { padding-left: 0; }
+.rc-check .chk-q { margin-top: 4px; }
+.rc-check .chk-q li { border-top-color: var(--green-line); }
+.rc-check .chk-q button { min-height: 36px; min-width: 46px; }
+/* F51: contact, privacy and version at the end of the page, after the plan */
+.foot .footer { margin-top: 10px; }
+.foot .footer:first-child { margin-top: 0; }
+@media (min-width: 961px) {
+  .app:not(.following) { grid-template-rows: auto 1fr; }
+  .app:not(.following) > .panel.result { grid-column: 2; grid-row: 1 / 3; }
+  .app:not(.following) > .foot { grid-column: 1; grid-row: 2; }
+}
 /* F50: small motions; none when the device asks for less */
 @media (prefers-reduced-motion: no-preference) {
   .btn-primary, .btn-outline, .btn-ghost, .btn-clear, .rpe button, .nr-act, .nr-hour { transition: transform 0.1s ease-out; }
   .btn-primary:active, .btn-outline:active, .btn-ghost:active, .btn-clear:active, .rpe button:active, .nr-act:active, .nr-hour:active { transform: scale(0.96); }
   .react.fresh { animation: soft-in 0.25s ease-out; }
   .react.fresh .react-ok { animation: tick-pop 0.3s ease-out; }
+  .recap.fresh, .react.fresh ~ .recap { animation: soft-in 0.25s ease-out; }
+  .recap.fresh .rc-bar i, .react.fresh ~ .recap .rc-bar i { animation: bar-in 0.3s ease-out; }
+  .fp-bars i.pop { animation: bs-up 0.3s ease-out; }
   details.soft > :not(summary), .soft-in { animation: soft-in 0.2s ease-out; }
   .modal-back.enter { animation: fade-in 0.15s ease-out; }
   .modal-back.enter .modal { animation: soft-in 0.2s ease-out; }
@@ -832,6 +874,7 @@ table.t tr.cur-row td:first-child { box-shadow: inset 3px 0 0 var(--green-dark);
 }
 @keyframes soft-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes fade-in { from { opacity: 0; } }
+@keyframes bar-in { from { transform: scaleX(0); } }
 @keyframes tick-pop { 0% { transform: scale(0.4); } 70% { transform: scale(1.15); } 100% { transform: scale(1); } }
 /* F47: session window, the rest folded */
 .md-more { margin: 2px 0 10px; }

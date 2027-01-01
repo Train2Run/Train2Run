@@ -120,6 +120,42 @@ var Track = (function () {
     return rest.length >= 2 ? from : null;
   }
 
+  /* ---------- F51: where the runner stands in the plan, and the week's recap ---------- */
+  function answered(fb, s) { return isDone(fb, s) || isSkipped(fb, s); }
+  /** The week's runs by date (moved sessions included); PPG is never asked about, so it does not count. */
+  function weekRuns(w) {
+    return w.sessions.filter(function (s) { return Plan.isRun(s.type); }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+  }
+  /** Over: its last run has an answer, or its days have passed. */
+  function weekOver(w, fb, today) {
+    var runs = weekRuns(w), last = runs[runs.length - 1];
+    return !!(last && answered(fb, last)) || (today > w.end && (!last || last.date < today));
+  }
+  function weekFull(w, fb) { return weekRuns(w).every(function (s) { return isDone(fb, s); }); }
+  /** Within ±15 % of the planned load: "well judged". */
+  var RECAP_BAND = 0.15;
+  /** The recap of the latest week over, or null: until a run of the next week has an answer, never for the race week.
+   *  say: 'none' (nothing answered), 'open' (some runs without an answer), 'off' (no run done), 'less' (some not done),
+   *  'full' (all done, not all rated), 'ok' / 'over' / 'under' (all done and rated: actual against planned load). */
+  function recap(plan, fb, today) {
+    var ws = plan.weeks, i = ws.length - 1;
+    while (i >= 0 && !weekOver(ws[i], fb, today)) i--;
+    if (i < 0 || i === ws.length - 1) return null;
+    var runs = weekRuns(ws[i]), o = { week: ws[i], next: ws[i + 1], runs: runs, done: 0, skipped: 0, planned: 0, actual: 0 }, rated = 0;
+    if (!runs.length || weekRuns(o.next).some(function (s) { return answered(fb, s); })) return null;
+    runs.forEach(function (s) {
+      var a = actualLoad(fb, s);
+      o.planned += s.load || 0;
+      if (isDone(fb, s)) o.done++; else if (isSkipped(fb, s)) o.skipped++;
+      if (a !== null) { o.actual += a; rated++; }
+    });
+    o.known = o.done > 0 && rated === o.done && o.planned > 0; // a run done but not rated has no load: no total then
+    var open = runs.length - o.done - o.skipped, r = o.known ? o.actual / o.planned : 1;
+    o.say = open === runs.length ? 'none' : open ? 'open' : !o.done ? 'off' : o.skipped ? 'less' : !o.known ? 'full' :
+      r > 1 + RECAP_BAND ? 'over' : r < 1 - RECAP_BAND ? 'under' : 'ok';
+    return o;
+  }
+
   /* ---------- F12: .ics (RFC 5545) ---------- */
   function icsText(s) { return String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n'); }
   function bytes(c) {
@@ -156,5 +192,5 @@ var Track = (function () {
 
   return { sid: sid, sessions: sessions, find: find, entry: entry, isDone: isDone, isSkipped: isSkipped, toAsk: toAsk, reaction: reaction, realDur: realDur,
     actualLoad: actualLoad, RPE_STEP: RPE_STEP, series: series, advice: advice, ics: ics, icsText: icsText, fold: fold, HARD: HARD,
-    checkIns: checkIns, dueCheck: dueCheck, checkResult: checkResult, levelUpFrom: levelUpFrom, CHECK_QUESTIONS: CHECK_QUESTIONS };
+    weekOver: weekOver, weekFull: weekFull, recap: recap, checkIns: checkIns, dueCheck: dueCheck, checkResult: checkResult, levelUpFrom: levelUpFrom, CHECK_QUESTIONS: CHECK_QUESTIONS };
 })();

@@ -861,6 +861,28 @@
   ok([[6, 4, 'easier'], [6, 5, 'ok'], [6, 6, 'ok'], [6, 7, 'harder'], [6, 8, 'much']].every(function (x) { return Track.reaction({ type: 'T', effort: x[0] }, x[1]) === x[2]; }) &&
     Track.reaction({ type: 'RACE', effort: 10 }, 10) === 'race', 'F50: one reaction per answer, praising the planned effort, not the hardest');
 
+  // F51: the week's recap
+  function runsIn(w) { return w.sessions.filter(function (s) { return Plan.isRun(s.type); }); }
+  function asPlanned(list, add) { return rate(list.map(function (s) { return [s, Math.min(10, s.effort + (add || 0))]; })); }
+  var wkR = pF.weeks[1], ruR = runsIn(wkR), lastR = ruR[ruR.length - 1], monR = Plan.iso(Plan.addDays(Plan.toDate(wkR.end), 1));
+  var rOk = Track.recap(pF, asPlanned(ruR), lastR.date);
+  ok(rOk && rOk.week === wkR && rOk.next === pF.weeks[2] && rOk.say === 'ok' && rOk.done === ruR.length && Math.abs(rOk.actual / rOk.planned - 1) < 0.03 && rOk.planned === wkR.load,
+    'F51: the recap comes as soon as the last run of the week is rated; done as planned = planned load (ratings are whole numbers: within 3 %)', rOk && rOk.say + ' ' + rOk.actual + '/' + rOk.planned);
+  ok(Track.recap(pF, asPlanned(ruR.slice(0, -1)), lastR.date) === null && !Track.weekOver(wkR, asPlanned(ruR.slice(0, -1)), lastR.date),
+    'F51: no recap while the last run of the week has no answer');
+  var rMon = Track.recap(pF, asPlanned(ruR.slice(0, -1)), monR);
+  ok(rMon && rMon.week === wkR && rMon.say === 'open', 'F51: on the Monday after, the recap comes anyway and says a run has no answer', rMon && rMon.say);
+  ok(Track.recap(pF, asPlanned(ruR.concat([runsIn(pF.weeks[2])[0]])), monR) === null, 'F51: the recap goes once a run of the next week has an answer');
+  var fbLess = asPlanned(ruR.slice(1)); fbLess[Track.sid(ruR[0])] = { skipped: true };
+  var rLess = Track.recap(pF, fbLess, lastR.date), rOver = Track.recap(pF, asPlanned(ruR, 2), lastR.date), rUnder = Track.recap(pF, asPlanned(ruR, -2), lastR.date);
+  ok(rLess && rLess.say === 'less' && rLess.skipped === 1 && rOver && rOver.say === 'over' && rUnder && rUnder.say === 'under',
+    'F51: one run not done, a week heavier or lighter than planned: one sentence each', [rLess, rOver, rUnder].map(function (x) { return x && x.say; }).join(' / '));
+  var fbTick = asPlanned(ruR.slice(1)); fbTick[Track.sid(ruR[0])] = { done: true };
+  var rTick = Track.recap(pF, fbTick, lastR.date), rNone = Track.recap(pF, {}, monR);
+  ok(rTick && rTick.say === 'full' && !rTick.known && rNone && rNone.say === 'none', 'F51: a run done but not rated: no load total; nothing answered: nothing to say');
+  ok(Track.recap(pF, asPlanned(runsIn(pF.weeks[pF.weeks.length - 1])), pF.raceDate) === null, 'F51: no recap for the race week');
+  ok(Track.checkIns(pF).every(function (x) { return pF.weeks.some(function (w) { return w.end === x.id && w.index === x.week; }); }), 'F51: each check-in belongs to a week of the plan (it shows in its recap)');
+
   // F12 .ics
   var evs = allF.map(function (s) { return { uid: Track.sid(s).replace(/\|/g, '-') + '@train2run', date: s.date, title: 'Tempo 3 × 6′, test; ok', description: 'Échauffement : 10′ footing\nAllure : 4\'31 /km — une très longue description pour vérifier le pliage des lignes à 75 octets, avec des accents éèà' }; });
   var icsTxt = Track.ics(evs, 'Train2Run · test', new Date(Date.UTC(2026, 11, 5, 8, 0, 0)));
